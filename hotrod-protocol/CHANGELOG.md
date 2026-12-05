@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-05
+
 ### Fixed
 
 - Build cleanly against `rustls` 0.23.48, which deprecates
