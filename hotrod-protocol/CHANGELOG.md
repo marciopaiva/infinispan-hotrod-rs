@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-05
+
 ### Changed
 
 - Update `sha2` to 0.11, `hmac` to 0.13, `pbkdf2` to 0.13, `rand` to 0.9
