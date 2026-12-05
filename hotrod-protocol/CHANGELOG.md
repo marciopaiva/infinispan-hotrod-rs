@@ -13,6 +13,17 @@ versioning follows [Semantic Versioning](https://semver.org/).
   verifier now reads its signature algorithms from the provider its
   own `ClientConfig` builder already resolved. No behavior change.
 
+### Security
+
+- Require `rustls` 0.23.46 or newer. Earlier 0.23.x releases are
+  affected by RUSTSEC-2026-0346 (a `Debug` impl exposes TLS session
+  secrets), RUSTSEC-2026-0347, RUSTSEC-2026-0348 and RUSTSEC-2026-0349
+  (an unauthenticated ServerHello can downgrade later connections to
+  classical key exchange). `rustls-webpki` is pulled in through
+  `rustls`, whose own requirement still admits 0.103.15, affected by
+  RUSTSEC-2026-0382; run `cargo update -p rustls-webpki` to get
+  0.103.16 or newer.
+
 ## [0.8.0] - 2026-10-27
 
 ### Changed
