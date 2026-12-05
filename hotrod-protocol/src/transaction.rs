@@ -61,9 +61,9 @@ pub(crate) struct Xid {
 
 pub(crate) fn generate_xid() -> Xid {
     let mut global_transaction_id = vec![0u8; XID_ARRAY_LEN];
-    rand::thread_rng().fill_bytes(&mut global_transaction_id);
+    rand::rng().fill_bytes(&mut global_transaction_id);
     let mut branch_qualifier = vec![0u8; XID_ARRAY_LEN];
-    rand::thread_rng().fill_bytes(&mut branch_qualifier);
+    rand::rng().fill_bytes(&mut branch_qualifier);
     Xid {
         format_id: XID_FORMAT_ID,
         global_transaction_id,
