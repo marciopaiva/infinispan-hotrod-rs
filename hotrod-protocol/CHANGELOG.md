@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Build cleanly against `rustls` 0.23.48, which deprecates
+  `rustls::crypto::ring::default_provider`. The hostname-skipping
+  verifier now reads its signature algorithms from the provider its
+  own `ClientConfig` builder already resolved. No behavior change.
+
 ## [0.8.0] - 2026-10-27
 
 ### Changed
