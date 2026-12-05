@@ -123,7 +123,7 @@ impl CounterListener {
         generation_rx: watch::Receiver<u64>,
     ) -> Result<Self> {
         let mut listener_id = vec![0u8; 16];
-        rand::thread_rng().fill_bytes(&mut listener_id);
+        rand::rng().fill_bytes(&mut listener_id);
 
         let mut body = Vec::new();
         write_array(&mut body, counter_name.as_bytes());

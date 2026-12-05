@@ -225,7 +225,7 @@ fn generate_cnonce() -> String {
     use rand::RngCore;
 
     let mut bytes = [0u8; 24];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     STANDARD.encode(bytes)
 }
 

@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Update `sha2` to 0.11, `hmac` to 0.13, `pbkdf2` to 0.13, `rand` to 0.9
+  and `base64` to 0.23. An application that also depends on the newer
+  majors, as Laravel for Rust does, no longer builds two copies of each.
+  No public API change. SCRAM-SHA-512 and DIGEST-SHA-256 still match
+  their recorded Elytron exchanges and pass against a real server.
+
 ## [0.8.1] - 2026-12-05
 
 ### Fixed

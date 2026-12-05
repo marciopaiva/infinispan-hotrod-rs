@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use pbkdf2::pbkdf2_hmac;
 use rand::RngCore;
 use sha2::{Digest, Sha512};
@@ -189,7 +189,7 @@ fn hmac_sha512(key: &[u8], data: &[u8]) -> Vec<u8> {
 
 fn generate_nonce() -> String {
     let mut bytes = [0u8; 24];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     STANDARD.encode(bytes)
 }
 
