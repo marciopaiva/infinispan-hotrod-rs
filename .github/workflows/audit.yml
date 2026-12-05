@@ -1,0 +1,35 @@
+name: Security audit
+
+# Advisories are published against crates this project already depends
+# on, with no change on this side, so the check also runs on a weekly
+# schedule instead of only when the code changes.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      # Cargo.lock is not committed, so resolve one here: the audit then
+      # checks the newest versions the manifests allow, the same ones a
+      # downstream user gets from a fresh resolve.
+      - name: Generate lockfile
+        run: cargo generate-lockfile
+
+      # Fails on vulnerabilities. Informational warnings (unmaintained,
+      # yanked, unsound) are reported in the log without failing the job.
+      - name: Audit dependencies
+        run: cargo audit

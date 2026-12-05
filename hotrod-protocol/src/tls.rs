@@ -228,7 +228,11 @@ fn build_client_config(config: &TlsConfig, verify_hostname: bool) -> Result<Clie
         let inner = WebPkiServerVerifier::builder(root_store.clone())
             .build()
             .map_err(|err| Error::TlsHandshake(format!("failed to build verifier: {err}")))?;
-        let supported_algs = rustls::crypto::ring::default_provider()
+        // Read from the provider this builder already resolved, not a
+        // freshly built one, so the verifier always agrees with the
+        // provider that runs the handshake.
+        let supported_algs = builder
+            .crypto_provider()
             .signature_verification_algorithms
             .all;
         builder
