@@ -140,6 +140,17 @@ pub struct HotRodConnection {
     poisoned: bool,
 }
 
+impl std::fmt::Debug for HotRodConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HotRodConnection")
+            .field("cache_name", &String::from_utf8_lossy(&self.cache_name))
+            .field("topology_id", &self.topology_id)
+            .field("timeout", &self.timeout)
+            .field("poisoned", &self.poisoned)
+            .finish_non_exhaustive()
+    }
+}
+
 impl HotRodConnection {
     /// Opens a TCP connection and targets the given cache. An empty
     /// `cache_name` targets the server's default cache. Uses

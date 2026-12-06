@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Debug` for every public type that lacked it, `RemoteCache` and
+  `HotRodClient` among them, so they fit in a caller's own
+  `#[derive(Debug)]` struct. The output names the cache, counter or query
+  and leaves out anything sensitive: `TlsConfig` prints no certificate or
+  key bytes, and `Query` prints parameter names but not their values.
+
 ### Documentation
 
 - Supported servers are Infinispan 15.0 and newer, now tested in CI

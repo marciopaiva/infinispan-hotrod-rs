@@ -199,6 +199,15 @@ pub struct CacheListener {
     generation_rx: watch::Receiver<u64>,
 }
 
+impl std::fmt::Debug for CacheListener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CacheListener")
+            .field("cache_name", &String::from_utf8_lossy(&self.cache_name))
+            .field("poisoned", &self.poisoned)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Writes a factory's parameter count (a single wire byte, the
 /// protocol's own ceiling: see `MAX_FACTORY_PARAMS`) and each parameter
 /// as an ordinary array. Shared by `write_factory` below and

@@ -321,6 +321,14 @@ pub struct RemoteCache {
     cache_name: String,
 }
 
+impl std::fmt::Debug for RemoteCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteCache")
+            .field("cache_name", &self.cache_name)
+            .finish_non_exhaustive()
+    }
+}
+
 impl RemoteCache {
     pub(crate) fn new(client: HotRodClient, cache_name: String) -> Self {
         Self { client, cache_name }

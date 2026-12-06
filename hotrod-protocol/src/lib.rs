@@ -221,3 +221,65 @@ pub mod fuzz_internal {
         mechanism.respond(Some(server_final))
     }
 }
+
+/// Every public type implements `Debug`, so it can sit in a caller's own
+/// `#[derive(Debug)]` struct. This fails to compile if a new one does not.
+#[cfg(test)]
+mod debug_coverage {
+    use super::*;
+
+    fn assert_debug<T: std::fmt::Debug + ?Sized>() {}
+
+    #[test]
+    fn every_public_type_implements_debug() {
+        assert_debug::<AdminFlag>();
+        assert_debug::<Administration<'static>>();
+        assert_debug::<BytesMarshaller>();
+        assert_debug::<CacheConfig>();
+        assert_debug::<CacheEvent>();
+        assert_debug::<CacheEventInterests>();
+        assert_debug::<CacheIterator>();
+        assert_debug::<CacheListener>();
+        assert_debug::<ClientStatistics>();
+        assert_debug::<CounterConfiguration>();
+        assert_debug::<CounterEvent>();
+        assert_debug::<CounterListener>();
+        assert_debug::<CounterManager<'static>>();
+        assert_debug::<CounterState>();
+        assert_debug::<CounterType>();
+        assert_debug::<Error>();
+        assert_debug::<Expiration>();
+        assert_debug::<GetStream>();
+        assert_debug::<HotRodClient>();
+        assert_debug::<HotRodConnection>();
+        assert_debug::<IterationEntry>();
+        assert_debug::<IterationOptions>();
+        assert_debug::<ListenOptions>();
+        assert_debug::<MarshallingSide>();
+        assert_debug::<MultimapCache>();
+        assert_debug::<MultimapEntry>();
+        assert_debug::<NearCacheOptions>();
+        assert_debug::<NearCacheStatistics>();
+        assert_debug::<NearCachedCache>();
+        assert_debug::<PoolStatistics>();
+        assert_debug::<PutStream>();
+        assert_debug::<Query<'static>>();
+        assert_debug::<QueryResult>();
+        assert_debug::<QueryRow>();
+        assert_debug::<QueryStream<'static>>();
+        assert_debug::<QueryValue>();
+        assert_debug::<RemoteCache>();
+        assert_debug::<Storage>();
+        assert_debug::<StrongCounter>();
+        assert_debug::<TlsConfig>();
+        assert_debug::<Transaction>();
+        assert_debug::<TypedCache<BytesMarshaller, Utf8Marshaller>>();
+        assert_debug::<TypedMultimapCache<BytesMarshaller, Utf8Marshaller>>();
+        assert_debug::<TypedQuery<'static, Utf8Marshaller>>();
+        assert_debug::<TypedQueryStream<'static, Utf8Marshaller>>();
+        assert_debug::<Utf8Marshaller>();
+        assert_debug::<VersionedResult>();
+        assert_debug::<VersionedValue>();
+        assert_debug::<WeakCounter>();
+    }
+}

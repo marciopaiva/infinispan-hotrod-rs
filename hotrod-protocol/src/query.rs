@@ -440,6 +440,26 @@ pub struct Query<'a> {
     named_parameters: Vec<(String, QueryValue)>,
 }
 
+impl std::fmt::Debug for Query<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Query")
+            .field("query", &self.query)
+            .field("start_offset", &self.start_offset)
+            .field("max_results", &self.max_results)
+            // Names only: a parameter's value is caller data, which may
+            // be personal or secret and has no place in a log line.
+            .field(
+                "named_parameters",
+                &self
+                    .named_parameters
+                    .iter()
+                    .map(|(name, _)| name)
+                    .collect::<Vec<_>>(),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a> Query<'a> {
     pub(crate) fn new(cache: &'a RemoteCache, query: String) -> Self {
         Self {
@@ -557,6 +577,18 @@ pub struct QueryStream<'a> {
     exhausted: bool,
     hit_count: u32,
     hit_count_exact: bool,
+}
+
+impl std::fmt::Debug for QueryStream<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QueryStream")
+            .field("query", &self.query)
+            .field("next_offset", &self.next_offset)
+            .field("page_size", &self.page_size)
+            .field("buffered", &self.buffer.len())
+            .field("exhausted", &self.exhausted)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> QueryStream<'a> {

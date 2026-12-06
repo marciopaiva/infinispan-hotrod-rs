@@ -408,6 +408,14 @@ pub struct NearCachedCache {
     invalidation_task: Arc<AbortOnDrop>,
 }
 
+impl std::fmt::Debug for NearCachedCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NearCachedCache")
+            .field("cache", &self.cache)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Deref for NearCachedCache {
     type Target = RemoteCache;
 
