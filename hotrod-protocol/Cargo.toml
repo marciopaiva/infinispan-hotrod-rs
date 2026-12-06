@@ -1,6 +1,6 @@
 [package]
 name = "hotrod-protocol"
-version = "0.9.0"
+version = "0.9.1"
 edition = "2021"
 # The oldest Rust this crate builds with, checked in CI. sha2 0.11 sets
 # it; docs/adr/0029-msrv-and-semver-checks.md says when it may rise.
