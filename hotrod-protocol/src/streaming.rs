@@ -47,6 +47,20 @@ pub struct GetStream {
     pub max_idle: Expiration,
 }
 
+impl std::fmt::Debug for GetStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GetStream")
+            .field("stream_id", &self.stream_id)
+            .field("complete", &self.complete)
+            .field("version", &self.version)
+            .field("created", &self.created)
+            .field("lifespan", &self.lifespan)
+            .field("last_used", &self.last_used)
+            .field("max_idle", &self.max_idle)
+            .finish_non_exhaustive()
+    }
+}
+
 impl GetStream {
     pub(crate) fn new(conn: PooledGuard, start: StreamStart) -> Self {
         Self {
@@ -120,6 +134,17 @@ pub struct PutStream {
     chunk_size: usize,
     buffer: Vec<u8>,
     finished: bool,
+}
+
+impl std::fmt::Debug for PutStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PutStream")
+            .field("stream_id", &self.stream_id)
+            .field("chunk_size", &self.chunk_size)
+            .field("buffered", &self.buffer.len())
+            .field("finished", &self.finished)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PutStream {

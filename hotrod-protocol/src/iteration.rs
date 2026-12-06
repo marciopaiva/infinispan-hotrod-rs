@@ -169,6 +169,15 @@ pub struct CacheIterator {
     options: IterationOptions,
 }
 
+impl std::fmt::Debug for CacheIterator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CacheIterator")
+            .field("cache", &self.cache)
+            .field("remaining_nodes", &self.remaining_targets.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl CacheIterator {
     pub(crate) fn new(
         cache: RemoteCache,

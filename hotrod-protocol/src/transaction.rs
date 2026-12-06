@@ -200,6 +200,17 @@ pub struct Transaction {
     writes: HashMap<Vec<u8>, ModificationWrite>,
 }
 
+impl std::fmt::Debug for Transaction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transaction")
+            .field("cache", &self.cache)
+            .field("pinned_cluster", &self.pinned_cluster)
+            .field("reads", &self.reads.len())
+            .field("writes", &self.writes.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Transaction {
     pub(crate) fn new(cache: RemoteCache) -> Self {
         let (pinned_cluster, pinned_generation) = cache.active_cluster_name_and_generation();

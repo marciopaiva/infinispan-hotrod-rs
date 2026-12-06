@@ -45,6 +45,14 @@ pub struct TypedMultimapCache<MK: Marshaller, MV: Marshaller> {
     value_marshaller: Arc<MV>,
 }
 
+impl<MK: Marshaller, MV: Marshaller> std::fmt::Debug for TypedMultimapCache<MK, MV> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypedMultimapCache")
+            .field("cache", &self.cache)
+            .finish_non_exhaustive()
+    }
+}
+
 // Not `#[derive(Clone)]`: see `TypedCache`'s own identical comment on
 // why that would wrongly require `MK: Clone`/`MV: Clone`.
 impl<MK: Marshaller, MV: Marshaller> Clone for TypedMultimapCache<MK, MV> {

@@ -41,6 +41,15 @@ pub struct MultimapCache {
     supports_duplicates: bool,
 }
 
+impl std::fmt::Debug for MultimapCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MultimapCache")
+            .field("cache", &self.cache)
+            .field("supports_duplicates", &self.supports_duplicates)
+            .finish()
+    }
+}
+
 impl HotRodClient {
     /// Returns a handle for the multimap cache named `name`.
     /// `supports_duplicates` is sent with every call this handle
