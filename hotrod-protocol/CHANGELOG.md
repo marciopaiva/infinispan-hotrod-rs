@@ -6,13 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Documentation
+### Added
 
-- `assign_alias` on Infinispan 15.2.6 and newer fails only for an alias
-  no cache has yet, because of a server regression introduced by the fix
-  for upstream issue #15190. Moving an alias that a cache already
-  declares works on every series, and a new live test covers it. ADR
-  0028 is corrected: it had said the server code had not changed.
+- `HotRodClient::builder()`, which sets up a client in one expression:
+  servers as `host:port` names it resolves itself, TLS, timeout, retries
+  and a SASL mechanism. `connect` returns only once the client is
+  authenticated, so there is no window where it is connected but not
+  yet authenticated. The step-by-step `connect` and `authenticate_*`
+  API is unchanged (`docs/adr/0030-client-builder.md`).
 
 ### Changed
 
@@ -24,6 +25,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
   0.8.2 moved to `sha2` 0.11. CI now builds the library with that
   toolchain, and checks every change for public API breaks with
   `cargo-semver-checks` (`docs/adr/0029-msrv-and-semver-checks.md`).
+
+### Documentation
+
+- `assign_alias` on Infinispan 15.2.6 and newer fails only for an alias
+  no cache has yet, because of a server regression introduced by the fix
+  for upstream issue #15190. Moving an alias that a cache already
+  declares works on every series, and a new live test covers it. ADR
+  0028 is corrected: it had said the server code had not changed.
 
 ## [0.8.3] - 2026-12-06
 

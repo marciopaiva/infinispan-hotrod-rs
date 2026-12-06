@@ -44,9 +44,11 @@ operations take `&self`:
 ```rust
 use hotrod_protocol::{Expiration, HotRodClient};
 
-let seeds = ["127.0.0.1:11222".parse()?, "127.0.0.1:11322".parse()?];
-let client = HotRodClient::connect(&seeds).await?;
-client.authenticate_plain("", "user", "password").await?;
+let client = HotRodClient::builder()
+    .servers(["cache-1.example.com:11222", "cache-2.example.com:11222"])
+    .scram("user", "password")
+    .connect()
+    .await?;
 let cache = client.cache("distributed");
 
 cache

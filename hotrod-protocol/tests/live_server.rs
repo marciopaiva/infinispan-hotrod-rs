@@ -145,6 +145,45 @@ async fn connect_with_scram() -> HotRodConnection {
     conn
 }
 
+/// The builder resolves a host name, connects, applies its limits and
+/// authenticates with SCRAM before handing the client back, so the first
+/// operation already runs authenticated.
+#[tokio::test]
+#[ignore]
+async fn builder_resolves_connects_and_authenticates_against_a_real_server() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let client = HotRodClient::builder()
+        .server(format!("localhost:{}", addr.port()))
+        .timeout(std::time::Duration::from_secs(10))
+        .max_retries(5)
+        .scram(
+            env_or("INFINISPAN_USER", "testuser"),
+            env_or("INFINISPAN_PASS", "testpass"),
+        )
+        .connect()
+        .await
+        .expect("the builder should connect and authenticate");
+    assert_eq!(client.max_retries(), 5);
+
+    let cache = client.cache("");
+    cache
+        .put(
+            b"builder-key",
+            b"builder-value",
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await
+        .expect("put through a builder-made client");
+    assert_eq!(
+        cache.get(b"builder-key").await.expect("get").as_deref(),
+        Some(&b"builder-value"[..])
+    );
+}
+
 async fn connect_with_digest() -> HotRodConnection {
     let addr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222");
     let user = env_or("INFINISPAN_USER", "testuser");
