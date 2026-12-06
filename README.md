@@ -1,8 +1,8 @@
 # infinispan-hotrod-rs
 
 A pure Rust client for the Hot Rod binary wire protocol used by
-[Infinispan](https://infinispan.org) and Red Hat Data Grid, plus a PHP
-extension, not started yet, that will expose it to PHP userland.
+[Infinispan](https://infinispan.org) and Red Hat Data Grid, plus an
+early PHP extension that exposes it to PHP userland.
 
 [![CI](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/hotrod-protocol.svg)](https://crates.io/crates/hotrod-protocol)
@@ -32,8 +32,10 @@ The public API is pre-1.0: a minor version bump may still break it.
 See [the API stability policy](docs/adr/0027-api-stability-policy.md)
 for exactly what that promise covers.
 
-The PHP extension (`php-ext/`) has not started. Every claim above is
-about `hotrod-protocol` alone.
+The PHP extension (`php-ext/`) is at its first, pre-release version: a
+small cache API, built from source. See
+[`php-ext/README.md`](php-ext/README.md). Every claim above is about
+`hotrod-protocol` alone.
 
 ## Supported servers
 
@@ -133,7 +135,7 @@ tests use.
 | Tracing: trace-context propagation to the server | Yes | No ([#54](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/54)) | n/a |
 | Remote administration (create/remove/list caches, reindex, index schema, config attribute, alias, templates) | Yes | Yes (assigning a new alias fails on Infinispan 15.2.6 and newer, a server regression, see [ADR 0028](docs/adr/0028-supported-server-versions.md)) | Yes |
 | Multi-cluster failover | Yes | Yes (plus proactive switch-back once an abandoned cluster recovers, and per-cluster auth/TLS overrides) | Partial (a manual switch between clusters is; automatic failover triggered by a live connection failure is covered by a fake-server unit test only, not yet by a live one) |
-| PHP extension | n/a | Not started | n/a |
+| PHP extension | n/a | Partial (0.1, pre-release: get, put, conditional writes, batches, clear; see [`php-ext/README.md`](php-ext/README.md)) | Yes (PHP 8.3, CLI fork and a PHP-FPM pool) |
 
 "Validated" means there is a test under
 `hotrod-protocol/tests/live_server.rs`, gated behind `#[ignore]` and
@@ -165,7 +167,8 @@ feature is implemented and validated.
   rows, remote task execution, the retry policy under a live
   mid-operation node failure, and automatic multi-cluster failover.
   See the matching rows' notes in the [feature matrix](#feature-matrix).
-- The PHP extension has not started.
+- The PHP extension covers only the basic cache operations, and is
+  built from source until prebuilt binaries ship (ADR 0031).
 
 ## Layout
 
