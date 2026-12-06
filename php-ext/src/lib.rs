@@ -16,7 +16,9 @@ use ext_php_rs::binary::Binary;
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ArrayKey, ZendHashTable};
-use hotrod_protocol::Expiration;
+use std::time::{Duration, SystemTime};
+
+use hotrod_protocol::{Expiration, VersionedResult, VersionedValue};
 
 use crate::errors::{
     invalid, AuthenticationException, ConnectionException, InfinispanException, ServerException,
@@ -90,6 +92,30 @@ fn lifespan(ttl: i64) -> PhpResult<Expiration> {
         Ok(seconds) => Ok(Expiration::Seconds(seconds)),
         Err(_) => Err(invalid("`ttl` must be 0 or a positive number of seconds")),
     }
+}
+
+/// Seconds left before a versioned entry expires, as a PHP TTL: 0 when it
+/// has no expiry of its own. Measured from the creation time the server
+/// reports, against this machine's clock, rounded up so that writing the
+/// value back never shortens its life.
+fn remaining_ttl(entry: &VersionedValue, now: SystemTime) -> i64 {
+    let (Expiration::Seconds(seconds), Some(created)) = (entry.lifespan, entry.created) else {
+        return 0;
+    };
+    let expires = created + Duration::from_secs(seconds);
+    let left = expires.duration_since(now).unwrap_or(Duration::ZERO);
+    let rounded = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+    i64::try_from(rounded.max(1)).unwrap_or(i64::MAX)
+}
+
+/// Hot Rod versions are Java longs, so a PHP int holds them exactly; the
+/// cast only reinterprets the bits, both ways.
+fn version_to_php(version: u64) -> i64 {
+    version as i64
+}
+
+fn version_from_php(version: i64) -> u64 {
+    version as u64
 }
 
 /// The keys of a PHP list, as bytes.
@@ -176,6 +202,60 @@ impl Cache {
         self.run(async move |cache| cache.contains_key(&key).await)
     }
 
+    /// The value of `key` with its version, for a later
+    /// `replaceWithVersion` or `removeWithVersion` that must fail if
+    /// anyone wrote in between. Returns `null` when there is no value, or
+    /// an array with `value`, `version`, and `ttl`: the seconds left
+    /// before it expires, 0 when it has no expiry of its own. Passing
+    /// `ttl` back to `replaceWithVersion` keeps the current expiry.
+    pub fn get_with_version(&self, key: Binary<u8>) -> PhpResult<Option<ZBox<ZendHashTable>>> {
+        let key: Vec<u8> = key.into();
+        let Some(entry) = self.run(async move |cache| cache.get_with_version(&key).await)? else {
+            return Ok(None);
+        };
+        let ttl = remaining_ttl(&entry, SystemTime::now());
+        let mut result = ZendHashTable::new();
+        let fill = || -> ext_php_rs::error::Result<()> {
+            result.insert("value", Binary::from(entry.value))?;
+            result.insert("version", version_to_php(entry.version))?;
+            result.insert("ttl", ttl)?;
+            Ok(())
+        };
+        fill().map_err(|err| invalid(format!("cannot build the result array: {err}")))?;
+        Ok(Some(result))
+    }
+
+    /// Stores `value` only if `key` still has the version `version`, as
+    /// returned by `getWithVersion`. Returns whether it was stored: false
+    /// when someone else changed or removed the value in between.
+    #[php(defaults(ttl = 0))]
+    pub fn replace_with_version(
+        &self,
+        key: Binary<u8>,
+        value: Binary<u8>,
+        version: i64,
+        ttl: i64,
+    ) -> PhpResult<bool> {
+        let (key, value): (Vec<u8>, Vec<u8>) = (key.into(), value.into());
+        let lifespan = lifespan(ttl)?;
+        let version = version_from_php(version);
+        self.run(async move |cache| {
+            cache
+                .replace_if_unmodified(&key, &value, version, lifespan, Expiration::Default)
+                .await
+        })
+        .map(|result| result == VersionedResult::Success)
+    }
+
+    /// Removes `key` only if it still has the version `version`. Returns
+    /// whether it was removed.
+    pub fn remove_with_version(&self, key: Binary<u8>, version: i64) -> PhpResult<bool> {
+        let key: Vec<u8> = key.into();
+        let version = version_from_php(version);
+        self.run(async move |cache| cache.remove_if_unmodified(&key, version).await)
+            .map(|result| result == VersionedResult::Success)
+    }
+
     /// The values of several keys in one request, as an array from each
     /// requested key to its value, or to `null` when it has none. The
     /// keys must be valid UTF-8, since they become PHP array keys.
@@ -244,6 +324,61 @@ pub fn infinispan_process_info() -> PhpResult<ZBox<ZendHashTable>> {
     };
     fill().map_err(|err| invalid(format!("cannot build the result array: {err}")))?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(lifespan: Expiration, created: Option<SystemTime>) -> VersionedValue {
+        VersionedValue {
+            value: Vec::new(),
+            version: 1,
+            created,
+            lifespan,
+            last_used: None,
+            max_idle: Expiration::Default,
+        }
+    }
+
+    #[test]
+    fn remaining_ttl_rounds_up_and_never_reaches_zero() {
+        let created = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let ttl = |now: u64, millis: u64| {
+            let now =
+                SystemTime::UNIX_EPOCH + Duration::from_secs(now) + Duration::from_millis(millis);
+            remaining_ttl(&entry(Expiration::Seconds(60), Some(created)), now)
+        };
+        assert_eq!(ttl(1_000, 0), 60);
+        assert_eq!(ttl(1_010, 500), 50);
+        assert_eq!(ttl(1_059, 999), 1);
+        assert_eq!(
+            ttl(1_200, 0),
+            1,
+            "an entry past its expiry keeps the minimum"
+        );
+    }
+
+    #[test]
+    fn entries_without_their_own_expiry_report_zero() {
+        let now = SystemTime::now();
+        assert_eq!(
+            remaining_ttl(&entry(Expiration::Default, Some(now)), now),
+            0
+        );
+        assert_eq!(
+            remaining_ttl(&entry(Expiration::Immortal, Some(now)), now),
+            0
+        );
+        assert_eq!(remaining_ttl(&entry(Expiration::Seconds(5), None), now), 0);
+    }
+
+    #[test]
+    fn versions_round_trip_through_a_php_int() {
+        for version in [0, 1, i64::MAX as u64, u64::MAX] {
+            assert_eq!(version_from_php(version_to_php(version)), version);
+        }
+    }
 }
 
 #[php_module]
