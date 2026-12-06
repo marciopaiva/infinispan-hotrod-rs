@@ -2,9 +2,10 @@
 
 ## Status
 
-Proposed. This is phase 3 of ADR 0032, which asked for its own ADR and
-a new approval before any code. The maintainer asked for it before the
-PHP packages are announced.
+Accepted. This is phase 3 of ADR 0032, which asked for its own ADR and
+a new approval before any code. The maintainer approved decisions 1
+and 2 as recommended, the near cache on the condition decision 2 sets,
+and wants both before the PHP packages are announced.
 
 ## Context
 
