@@ -32,7 +32,7 @@ use tokio::sync::watch;
 
 use crate::connection::{with_timeout, HotRodConnection, DEFAULT_TOPOLOGY_ID};
 use crate::error::{Error, Result};
-use crate::header::{write_and_read_header, OpCode, RESPONSE_MAGIC};
+use crate::header::{finish_response_header, write_request, OpCode, RESPONSE_MAGIC};
 use crate::status::Status;
 use crate::tls::Transport;
 use crate::topology::ClientIntelligence;
@@ -371,7 +371,7 @@ impl CacheListener {
 
         let timeout = self.timeout;
         with_timeout(timeout, async {
-            write_and_read_header(
+            write_request(
                 &mut self.stream,
                 0,
                 &self.cache_name,
@@ -382,7 +382,31 @@ impl CacheListener {
                 crate::header::RequestMediaType::None,
             )
             .await?;
-            Ok(())
+            // Events the server pushed before it saw the removal can
+            // arrive ahead of its reply, on this same connection: read
+            // each one in full and drop it.
+            loop {
+                let magic = self.stream.read_u8().await?;
+                if magic != RESPONSE_MAGIC {
+                    return Err(Error::InvalidMagic(magic));
+                }
+                let message_id = read_vlong(&mut self.stream).await?;
+                let opcode = self.stream.read_u8().await?;
+                if is_event_opcode(opcode) {
+                    read_event_after_opcode(&mut self.stream, opcode, &self.listener_id).await?;
+                    continue;
+                }
+                finish_response_header(
+                    &mut self.stream,
+                    0,
+                    message_id,
+                    opcode,
+                    OpCode::RemoveClientListener,
+                    ClientIntelligence::Basic,
+                )
+                .await?;
+                return Ok(());
+            }
         })
         .await
     }
@@ -407,6 +431,25 @@ async fn read_event_after_magic<R: AsyncRead + Unpin>(
     }
     let _message_id = read_vlong(stream).await?;
     let opcode = stream.read_u8().await?;
+    read_event_after_opcode(stream, opcode, expected_listener_id).await
+}
+
+/// Whether `opcode` is one of the cache events a listener connection
+/// receives, as opposed to a reply to a request sent on it.
+fn is_event_opcode(opcode: u8) -> bool {
+    matches!(
+        opcode,
+        EVENT_CREATED | EVENT_MODIFIED | EVENT_REMOVED | EVENT_EXPIRED
+    )
+}
+
+/// The rest of an event frame after its opcode: status, topology marker
+/// and the event body.
+async fn read_event_after_opcode<R: AsyncRead + Unpin>(
+    stream: &mut R,
+    opcode: u8,
+    expected_listener_id: &[u8],
+) -> Result<CacheEvent> {
     let status = Status(stream.read_u8().await?);
     let _topology_marker = stream.read_u8().await?; // always 0 for events
 
@@ -1156,6 +1199,52 @@ pub(crate) mod tests {
 
         listener.close().await.expect("close");
 
+        server.await.unwrap();
+    }
+
+    /// The server can push events after the client sent its removal and
+    /// before it replies: `close` must read past them to the reply,
+    /// rather than take an event for it (`UnexpectedOpcode`).
+    #[tokio::test]
+    async fn close_reads_past_events_that_arrive_ahead_of_the_reply() {
+        let tcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp_listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = tcp_listener.accept().await.unwrap();
+            let (id, listener_id) = read_listener_id(&mut stream).await;
+            stream
+                .write_all(&response_header(id, 0x26, 0x00))
+                .await
+                .unwrap();
+
+            let (id, opcode) = read_request_opcode(&mut stream).await;
+            assert_eq!(opcode, 0x27, "expected a RemoveClientListener request");
+            let _removed = read_array(&mut stream).await.unwrap();
+            let created = event_frame(0, 0x60, &listener_id, 0, false, b"late", Some(1));
+            let removed = event_frame(0, 0x62, &listener_id, 0, false, b"late", None);
+            stream.write_all(&created).await.unwrap();
+            stream.write_all(&removed).await.unwrap();
+            stream
+                .write_all(&response_header(id, 0x28, 0x00))
+                .await
+                .unwrap();
+        });
+
+        let conn = HotRodConnection::connect(addr, "my-cache").await.unwrap();
+        let listener = CacheListener::register(
+            conn,
+            b"my-cache",
+            Duration::from_secs(5),
+            &ListenOptions::default(),
+            watch::channel(0).1,
+        )
+        .await
+        .expect("register");
+
+        listener
+            .close()
+            .await
+            .expect("close should skip the pending events");
         server.await.unwrap();
     }
 }

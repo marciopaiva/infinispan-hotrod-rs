@@ -215,6 +215,30 @@ pub(crate) async fn read_response_header<R: AsyncRead + Unpin>(
     }
 
     let message_id = read_vlong(reader).await?;
+    let opcode = reader.read_u8().await?;
+    finish_response_header(
+        reader,
+        request_message_id,
+        message_id,
+        opcode,
+        request_opcode,
+        intelligence,
+    )
+    .await
+}
+
+/// The rest of `read_response_header`, for a caller that already read
+/// the magic byte, message id and opcode: a listener's `close`, which
+/// has to tell the reply apart from an event the server pushed just
+/// before it.
+pub(crate) async fn finish_response_header<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    request_message_id: u64,
+    message_id: u64,
+    opcode: u8,
+    request_opcode: OpCode,
+    intelligence: ClientIntelligence,
+) -> Result<ResponseHeader> {
     if message_id != request_message_id {
         return Err(Error::MessageIdMismatch {
             expected: request_message_id,
@@ -222,7 +246,6 @@ pub(crate) async fn read_response_header<R: AsyncRead + Unpin>(
         });
     }
 
-    let opcode = reader.read_u8().await?;
     let status = Status(reader.read_u8().await?);
 
     let topology_marker = reader.read_u8().await?;
@@ -269,11 +292,11 @@ pub(crate) async fn read_response_header<R: AsyncRead + Unpin>(
     })
 }
 
-/// Writes one request and reads its response header: the combination
-/// `HotRodConnection::write_and_read_header` and
-/// `listener::CacheListener::close` both need, generic over the
-/// transport so either can call it directly instead of keeping two
-/// copies of the same write-then-read sequence to maintain. Does not
+/// Writes one request and reads its response header: what
+/// `HotRodConnection::write_and_read_header` needs, generic over the
+/// transport. A listener's `close` uses `write_request` and
+/// `finish_response_header` instead, since events can arrive ahead of
+/// its reply. Does not
 /// track topology id or a pending topology update the way
 /// `HotRodConnection` does on top of this: a caller that cares about
 /// those (only `HotRodConnection` does) reads them off the returned
@@ -305,6 +328,36 @@ pub(crate) async fn write_and_read_header<S: AsyncRead + AsyncWrite + Unpin>(
     stream.flush().await?;
 
     read_response_header(stream, message_id, opcode, intelligence).await
+}
+
+/// Writes one request without reading its reply, for a caller that reads
+/// the reply itself: a listener's `close`, which may find events ahead
+/// of it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn write_request<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    message_id: u64,
+    cache_name: &[u8],
+    opcode: OpCode,
+    intelligence: ClientIntelligence,
+    topology_id: i32,
+    body: &[u8],
+    media_type: RequestMediaType,
+) -> Result<()> {
+    let mut request = Vec::with_capacity(32 + body.len());
+    write_request_header(
+        &mut request,
+        message_id,
+        cache_name,
+        opcode,
+        intelligence,
+        topology_id,
+        media_type,
+    );
+    request.extend_from_slice(body);
+    stream.write_all(&request).await?;
+    stream.flush().await?;
+    Ok(())
 }
 
 #[cfg(test)]
