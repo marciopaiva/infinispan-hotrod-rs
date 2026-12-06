@@ -267,7 +267,8 @@ changes that already arrived, so an idle worker does not serve a value
 changed long ago; a write still takes the network's delay to reach
 other processes. It has `get`, `put`, `remove`, `clear` and
 `statistics` (`hits`, `misses`, `invalidations`). Each near cache costs
-a connection and memory per process. A `clear` made through another
+a connection and memory per process. If that connection drops, the
+near cache is rebuilt on its next call. A `clear` made through another
 client is not seen.
 
 ### Exceptions

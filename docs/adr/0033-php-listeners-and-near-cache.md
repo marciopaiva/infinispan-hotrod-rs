@@ -74,14 +74,13 @@ $change = $changes->next(timeout: 1.0);       // old_value, new_value, old_state
   should stay short there.
 * After a fork, a listener opened in the parent throws
   `ConnectionException` in the child, like iterators and streams do.
-* A connection failure, a cluster switch, or a timeout that falls in
-  the middle of an event's frame ends the listener: `next()` throws
-  `ConnectionException` and the caller listens again. Events in the gap
-  are lost, as with the Rust client. The mid-frame case needs a frame
-  that arrives in pieces more than `timeout` apart, which is rare.
-  If it shows up in practice, a cancel-safe `next_timeout` in
-  `hotrod-protocol` would remove it; that is an addition to its public
-  API, so it would come back for approval first.
+* A connection failure or a cluster switch ends the listener: `next()`
+  throws `ConnectionException` and the caller listens again. Events in
+  the gap are lost, as with the Rust client. A timeout that fell while
+  an event was arriving in pieces used to end it too. A review found
+  that case, and the maintainer approved `next_timeout` in
+  `hotrod-protocol` 0.9, which bounds only the wait for an event to
+  start; the extension uses it from 0.5.1.
 * Server-side filter and converter factories stay out. They need Java
   code deployed on the server, and can be added later without breaking
   anything.
@@ -137,7 +136,10 @@ $products->statistics();      // hits, misses, invalidations
   `size` values of memory per process. A pool of 50 FPM workers
   with two near caches opens 100 listener connections.
 * If the invalidation connection drops, reads go to the server, so a
-  dead feed costs speed, not correctness.
+  dead feed costs speed, not correctness. From 0.5.1 the extension
+  checks `NearCachedCache::is_alive` (`hotrod-protocol` 0.9) on every
+  call and builds a new near cache in place of a dead one, so the loss
+  of speed lasts until the next call rather than the worker's life.
 * `clear` through another handle is not seen. The README says so.
 * After a fork the child builds its own near cache, empty.
 

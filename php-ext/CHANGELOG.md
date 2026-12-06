@@ -22,6 +22,12 @@ published as prebuilt binaries in
   large for a `Duration`; they throw `ValueError` now.
 - The stub and README list the `custom` and `unknown` event types that
   `next` can return.
+- A listener `next` whose timeout fell while an event was arriving in
+  pieces ended the listener and lost the event. It now waits for that
+  event to finish, using `hotrod-protocol`'s `next_timeout`.
+- A near cache whose invalidation connection dropped served every read
+  from the server until the worker was recycled. It is now rebuilt on
+  the next call.
 
 ## [0.5.0] - 2026-12-06
 
