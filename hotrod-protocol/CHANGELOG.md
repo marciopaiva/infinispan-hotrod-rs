@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Declare `rust-version = "1.88"`, the minimum the crate has needed since
+  0.8.2 moved to `sha2` 0.11. CI now builds the library with that
+  toolchain, and checks every change for public API breaks with
+  `cargo-semver-checks` (`docs/adr/0029-msrv-and-semver-checks.md`).
+
 ## [0.8.3] - 2026-12-06
 
 ### Added
