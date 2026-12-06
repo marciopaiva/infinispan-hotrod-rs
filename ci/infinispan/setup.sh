@@ -17,15 +17,24 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 source ../lib.sh
 
+# INFINISPAN_VERSION picks the server image, so CI can run the same
+# tests against several releases. The configuration declares the schema
+# of 15.1; a copy declaring the image's own version is what the server
+# reads, since a server rejects a schema newer than itself.
+VERSION="${INFINISPAN_VERSION:-15.1}"
+mkdir -p generated
+sed "s/config:15\.1/config:$VERSION/g; s/server:15\.1/server:$VERSION/g; s/config-15\.1/config-$VERSION/g; s/server-15\.1/server-$VERSION/g" \
+  infinispan.xml > generated/infinispan.xml
+
 rm_containers infinispan-live-test
 docker run -d --name infinispan-live-test \
   -p 11222:11222 \
   -e USER=unused \
   -e PASS=unused-but-required \
-  -v "$PWD/infinispan.xml:/opt/infinispan/server/conf/infinispan.xml:ro" \
+  -v "$PWD/generated/infinispan.xml:/opt/infinispan/server/conf/infinispan.xml:ro" \
   -v "$PWD/users.properties:/opt/infinispan/server/conf/users.properties:ro" \
   -v "$PWD/groups.properties:/opt/infinispan/server/conf/groups.properties:ro" \
-  infinispan/server:15.1
+  "infinispan/server:$VERSION"
 
 wait_for_infinispan infinispan-live-test
-echo "Infinispan is up on 127.0.0.1:11222"
+echo "Infinispan $VERSION is up on 127.0.0.1:11222"
