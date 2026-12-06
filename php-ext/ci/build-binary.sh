@@ -16,11 +16,17 @@ if command -v apk >/dev/null 2>&1; then
     apk add --no-cache curl build-base clang-dev zip >/dev/null
     # A cdylib cannot link the C runtime statically on musl, so Rust links
     # its unwinder from libgcc_s.so.1, which a plain php:alpine image does
-    # not have. A directory where libgcc_s.a is a copy of the static
-    # unwinder, libgcc_eh.a, searched first, makes that -lgcc_s static.
+    # not have. A directory searched first, where libgcc_s.a holds the
+    # static unwinder (libgcc_eh.a) and the libgcc helpers it calls (on
+    # arm64, the outline atomics), makes that -lgcc_s static.
     static_gcc=/tmp/static-gcc
-    mkdir -p "$static_gcc"
-    cp "$(gcc -print-file-name=libgcc_eh.a)" "$static_gcc/libgcc_s.a"
+    mkdir -p "$static_gcc/objects"
+    (
+        cd "$static_gcc/objects"
+        ar x "$(gcc -print-file-name=libgcc.a)"
+        ar x "$(gcc -print-file-name=libgcc_eh.a)"
+        ar rcs ../libgcc_s.a ./*.o
+    )
     export RUSTFLAGS="-C target-feature=-crt-static -L native=$static_gcc"
 else
     libc=glibc
