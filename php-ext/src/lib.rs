@@ -12,7 +12,9 @@ mod admin;
 mod counters;
 mod errors;
 mod iteration;
+mod listeners;
 mod multimap;
+mod near_cache;
 mod process;
 mod query;
 mod settings;
@@ -34,7 +36,9 @@ use crate::errors::{
     CounterOutOfBoundsException, InfinispanException, ServerException, TimeoutException,
 };
 use crate::iteration::CacheIterator;
+use crate::listeners::{CounterListener, Listener};
 use crate::multimap::Multimap;
+use crate::near_cache::NearCache;
 use crate::settings::Settings;
 use crate::transaction::Transaction;
 
@@ -111,6 +115,23 @@ impl Client {
             name,
             duplicates,
         }
+    }
+
+    /// A cache whose values this process keeps in memory, up to `size`
+    /// entries, and drops when the server reports a change. Handles with
+    /// the same options, name and size share one store per process, so a
+    /// PHP-FPM worker keeps it across requests.
+    #[php(defaults(size = 1000))]
+    pub fn near_cache(&self, name: String, size: i64) -> PhpResult<NearCache> {
+        let max_entries = usize::try_from(size)
+            .ok()
+            .filter(|size| *size > 0)
+            .ok_or_else(|| invalid("`size` must be a positive number of entries"))?;
+        Ok(NearCache {
+            settings: self.settings.clone(),
+            name,
+            max_entries,
+        })
     }
 
     /// Registers a Protobuf schema (`.proto` source) under `name`, so
@@ -501,6 +522,26 @@ impl Cache {
         })
     }
 
+    /// Listens for changes to the cache, on a connection of its own:
+    /// `events` picks among `created`, `modified`, `removed` and
+    /// `expired` (all by default), and `existing` also reports every
+    /// entry already in the cache as `created`. Read the events with
+    /// `Listener::next`. Meant for long-running workers.
+    #[php(defaults(existing = false))]
+    pub fn listen(&self, events: Option<Vec<String>>, existing: bool) -> PhpResult<Listener> {
+        let interests = listeners::interests(events).map_err(invalid)?;
+        let options = hotrod_protocol::ListenOptions {
+            interests,
+            include_current_state: existing,
+            ..hotrod_protocol::ListenOptions::default()
+        };
+        let feed = self.run(async move |cache| cache.listen_with(&options).await)?;
+        Ok(Listener {
+            opened_in: process::pid(),
+            feed: Some(feed),
+        })
+    }
+
     /// Runs `body` with an `Infinispan\Transaction` and commits its
     /// writes when it returns. Returns false when the server rolled the
     /// transaction back because a value it read changed meanwhile, and
@@ -701,5 +742,8 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
         .class::<Multimap>()
         .class::<Transaction>()
         .class::<CacheIterator>()
+        .class::<Listener>()
+        .class::<CounterListener>()
+        .class::<NearCache>()
         .function(wrap_function!(infinispan_process_info))
 }
