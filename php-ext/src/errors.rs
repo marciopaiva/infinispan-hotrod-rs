@@ -16,6 +16,8 @@ pub(crate) enum Kind {
     Timeout,
     Authentication,
     Server,
+    CounterOutOfBounds,
+    CounterNotFound,
     Other,
 }
 
@@ -39,6 +41,8 @@ pub(crate) fn classify(error: &Error) -> Kind {
             Kind::Authentication
         }
         Error::Server { .. } => Kind::Server,
+        Error::CounterOutOfBounds => Kind::CounterOutOfBounds,
+        Error::CounterNotFound(_) => Kind::CounterNotFound,
         _ => Kind::Other,
     }
 }
@@ -50,6 +54,8 @@ pub(crate) fn to_php(error: Error) -> PhpException {
         Kind::Timeout => of::<TimeoutException>(message),
         Kind::Authentication => of::<AuthenticationException>(message),
         Kind::Server => of::<ServerException>(message),
+        Kind::CounterOutOfBounds => of::<CounterOutOfBoundsException>(message),
+        Kind::CounterNotFound => of::<CounterNotFoundException>(message),
         Kind::Other => of::<InfinispanException>(message),
     }
 }
@@ -101,6 +107,20 @@ pub struct AuthenticationException;
 #[derive(Default)]
 pub struct ServerException;
 
+/// A bounded strong counter refused an update that would cross a bound.
+#[php_class]
+#[php(name = "Infinispan\\CounterOutOfBoundsException")]
+#[php(extends(InfinispanException))]
+#[derive(Default)]
+pub struct CounterOutOfBoundsException;
+
+/// An operation named a counter that is not defined.
+#[php_class]
+#[php(name = "Infinispan\\CounterNotFoundException")]
+#[php(extends(InfinispanException))]
+#[derive(Default)]
+pub struct CounterNotFoundException;
+
 #[cfg(test)]
 mod tests {
     use std::io;
@@ -144,6 +164,18 @@ mod tests {
             Kind::Timeout
         );
         assert_eq!(classify(&server(0x86, "timed out")), Kind::Timeout);
+    }
+
+    #[test]
+    fn counter_failures_have_their_own_kinds() {
+        assert_eq!(
+            classify(&Error::CounterOutOfBounds),
+            Kind::CounterOutOfBounds
+        );
+        assert_eq!(
+            classify(&Error::CounterNotFound("hits".to_owned())),
+            Kind::CounterNotFound
+        );
     }
 
     #[test]

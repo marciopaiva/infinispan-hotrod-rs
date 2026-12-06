@@ -8,6 +8,8 @@
 
 #![cfg_attr(windows, feature(abi_vectorcall))]
 
+mod admin;
+mod counters;
 mod errors;
 mod process;
 mod settings;
@@ -20,9 +22,11 @@ use std::time::{Duration, SystemTime};
 
 use hotrod_protocol::{Expiration, VersionedResult, VersionedValue};
 
+use crate::admin::Admin;
+use crate::counters::{Counters, StrongCounter, WeakCounter};
 use crate::errors::{
-    invalid, AuthenticationException, ConnectionException, InfinispanException, ServerException,
-    TimeoutException,
+    invalid, AuthenticationException, ConnectionException, CounterNotFoundException,
+    CounterOutOfBoundsException, InfinispanException, ServerException, TimeoutException,
 };
 use crate::settings::Settings;
 
@@ -74,6 +78,73 @@ impl Client {
             name,
         }
     }
+
+    /// Server administration: creating and removing caches and templates.
+    pub fn admin(&self) -> Admin {
+        Admin {
+            settings: self.settings.clone(),
+        }
+    }
+
+    /// The cluster's counters.
+    pub fn counters(&self) -> Counters {
+        Counters {
+            settings: self.settings.clone(),
+        }
+    }
+
+    /// One entry per connection pool this process keeps for these
+    /// options: `address`, `cache`, `idle`, `checked_out` and `max`.
+    pub fn pool_statistics(&self) -> PhpResult<Vec<ZBox<ZendHashTable>>> {
+        let pools = process::run(&self.settings, async |client| Ok(client.pool_statistics()))?;
+        pools
+            .into_iter()
+            .map(|pool| {
+                table(|row| {
+                    row.insert("address", pool.address.to_string())?;
+                    row.insert("cache", pool.cache_name)?;
+                    row.insert("idle", count(pool.idle_connections))?;
+                    row.insert("checked_out", count(pool.checked_out_connections))?;
+                    row.insert("max", count(pool.max_connections))?;
+                    Ok(())
+                })
+            })
+            .collect()
+    }
+}
+
+/// A new PHP array, filled by `fill`.
+pub(crate) fn table(
+    fill: impl FnOnce(&mut ZendHashTable) -> ext_php_rs::error::Result<()>,
+) -> PhpResult<ZBox<ZendHashTable>> {
+    let mut result = ZendHashTable::new();
+    fill(&mut result).map_err(|err| invalid(format!("cannot build the result array: {err}")))?;
+    Ok(result)
+}
+
+fn count(n: impl TryInto<i64>) -> i64 {
+    n.try_into().unwrap_or(i64::MAX)
+}
+
+/// Seconds since the Unix epoch, as PHP's time() counts them.
+fn unix_seconds(time: SystemTime) -> i64 {
+    match time.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(since) => count(since.as_secs()),
+        Err(before) => -count(before.duration().as_secs()),
+    }
+}
+
+/// An entry's own lifespan or max idle in seconds, or `null` when it has
+/// none of its own and the cache's default applies.
+fn own_seconds(expiration: Expiration) -> Option<i64> {
+    match expiration {
+        Expiration::Seconds(seconds) => Some(count(seconds)),
+        Expiration::Default | Expiration::Immortal => None,
+    }
+}
+
+fn millis(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
 }
 
 /// One named cache. Keys and values are PHP strings, passed as bytes.
@@ -256,6 +327,76 @@ impl Cache {
             .map(|result| result == VersionedResult::Success)
     }
 
+    /// The value of `key` with everything the server keeps about it, or
+    /// `null`: `value`, `version`, `created` and `last_used` (Unix
+    /// seconds, or `null` when the server does not track them), and
+    /// `lifespan` and `max_idle` (seconds, or `null` when the entry has
+    /// none of its own).
+    pub fn get_with_metadata(&self, key: Binary<u8>) -> PhpResult<Option<ZBox<ZendHashTable>>> {
+        let key: Vec<u8> = key.into();
+        let Some(entry) = self.run(async move |cache| cache.get_with_version(&key).await)? else {
+            return Ok(None);
+        };
+        table(|result| {
+            result.insert("value", Binary::from(entry.value))?;
+            result.insert("version", version_to_php(entry.version))?;
+            result.insert("created", entry.created.map(unix_seconds))?;
+            result.insert("last_used", entry.last_used.map(unix_seconds))?;
+            result.insert("lifespan", own_seconds(entry.lifespan))?;
+            result.insert("max_idle", own_seconds(entry.max_idle))?;
+            Ok(())
+        })
+        .map(Some)
+    }
+
+    /// How many entries the cache holds across the cluster.
+    pub fn size(&self) -> PhpResult<i64> {
+        self.run(async |cache| cache.size().await).map(i64::from)
+    }
+
+    /// Checks that the server answers for this cache. Throws when it
+    /// does not, as any other operation would.
+    pub fn ping(&self) -> PhpResult<()> {
+        self.run(async |cache| cache.ping().await)
+    }
+
+    /// The server's statistics for this cache, as it names them, such as
+    /// `currentNumberOfEntries`, `hits` and `stores`. Values are strings.
+    pub fn stats(&self) -> PhpResult<ZBox<ZendHashTable>> {
+        let mut stats: Vec<(String, String)> = self
+            .run(async |cache| cache.stats().await)?
+            .into_iter()
+            .collect();
+        stats.sort();
+        table(|result| {
+            for (name, value) in stats {
+                result.insert(ArrayKey::from(name), value)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// What this process measured for this cache since it connected:
+    /// `hits`, `misses`, `stores`, `removes`, the average time of each in
+    /// milliseconds, and `seconds_since_reset`.
+    pub fn client_statistics(&self) -> PhpResult<ZBox<ZendHashTable>> {
+        let stats = self.run(async |cache| Ok(cache.statistics()))?;
+        table(|result| {
+            result.insert("hits", count(stats.remote_hits))?;
+            result.insert("misses", count(stats.remote_misses))?;
+            result.insert("stores", count(stats.remote_stores))?;
+            result.insert("removes", count(stats.remote_removes))?;
+            result.insert("average_read_ms", millis(stats.average_remote_read_time))?;
+            result.insert("average_store_ms", millis(stats.average_remote_store_time))?;
+            result.insert(
+                "average_remove_ms",
+                millis(stats.average_remote_remove_time),
+            )?;
+            result.insert("seconds_since_reset", stats.time_since_reset.as_secs_f64())?;
+            Ok(())
+        })
+    }
+
     /// The values of several keys in one request, as an array from each
     /// requested key to its value, or to `null` when it has none. The
     /// keys must be valid UTF-8, since they become PHP array keys.
@@ -389,7 +530,13 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
         .class::<TimeoutException>()
         .class::<AuthenticationException>()
         .class::<ServerException>()
+        .class::<CounterOutOfBoundsException>()
+        .class::<CounterNotFoundException>()
         .class::<Client>()
         .class::<Cache>()
+        .class::<Admin>()
+        .class::<Counters>()
+        .class::<StrongCounter>()
+        .class::<WeakCounter>()
         .function(wrap_function!(infinispan_process_info))
 }
