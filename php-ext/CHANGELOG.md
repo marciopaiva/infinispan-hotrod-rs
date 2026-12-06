@@ -9,6 +9,20 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-06
+
+### Fixed
+
+- `Cache::getMultiple` returned `null` for a key listed more than once.
+- A forked child that freed a listener or iterator it inherited could
+  stop the parent's copy from receiving anything, since dropping it
+  removed the shared socket from the epoll instance both processes use.
+  The child now leaves it alone.
+- `Listener::next` and `CounterListener::next` panicked on a timeout too
+  large for a `Duration`; they throw `ValueError` now.
+- The stub and README list the `custom` and `unknown` event types that
+  `next` can return.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

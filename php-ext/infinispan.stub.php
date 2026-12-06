@@ -147,7 +147,7 @@ class NearCache
 
 class Listener
 {
-    /** @return ?array{type: 'created'|'modified'|'removed'|'expired', key: string, version: ?int, retried: bool} */
+    /** @return ?array{type: 'created'|'modified'|'removed'|'expired'|'custom'|'unknown', key: string, version: ?int, retried: bool} */
     public function next(float $timeout = 1.0): ?array {}
     public function close(): void {}
 }
