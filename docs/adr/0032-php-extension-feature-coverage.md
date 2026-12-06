@@ -104,7 +104,7 @@ infinispan:caches`), so users no longer edit the server's XML by hand.
 
 ### 3. Phase 3: listeners and near caching
 
-**Recommended:** a separate ADR before any code.
+**Recommended:** a separate ADR before any code. That is ADR 0033.
 
 * Listeners make sense only in long-running CLI processes: queue
   workers, Octane, RoadRunner, Swoole. The likely shape is a blocking
