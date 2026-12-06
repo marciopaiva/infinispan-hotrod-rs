@@ -19,13 +19,23 @@ pub(crate) struct Settings {
     pub(crate) tls: Option<Tls>,
     pub(crate) timeout_millis: u64,
     pub(crate) max_retries: Option<usize>,
+    /// Alternate clusters to fail over to, by name, each with its seed
+    /// servers as `host:port`.
+    pub(crate) clusters: Vec<(String, Vec<String>)>,
+    /// `None` keeps the client's default; `Some(None)` disables
+    /// quarantining a failed server.
+    pub(crate) server_failure_timeout_millis: Option<Option<u64>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Auth {
-    pub(crate) mechanism: Mechanism,
-    pub(crate) username: String,
-    pub(crate) password: String,
+pub(crate) enum Auth {
+    Password {
+        mechanism: Mechanism,
+        username: String,
+        password: String,
+    },
+    /// SASL OAUTHBEARER with a token from an OAuth 2.0 provider.
+    OAuthBearer { token: String },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -52,6 +62,9 @@ const KNOWN: &[&str] = &[
     "tls",
     "timeout",
     "max_retries",
+    "oauth_token",
+    "clusters",
+    "server_failure_timeout",
 ];
 const KNOWN_TLS: &[&str] = &["server_name", "ca_file", "cert_file", "key_file"];
 
@@ -84,8 +97,14 @@ impl Settings {
 
         let username = optional_string(options, "username")?;
         let password = optional_string(options, "password")?;
+        let oauth_token = optional_string(options, "oauth_token")?;
         let auth = match (username, password) {
-            (None, None) => None,
+            (None, None) => oauth_token.map(|token| Auth::OAuthBearer { token }),
+            _ if oauth_token.is_some() => {
+                return Err(invalid(
+                    "option `oauth_token` cannot be combined with `username` and `password`",
+                ))
+            }
             (Some(username), Some(password)) => {
                 let mechanism = match optional_string(options, "sasl_mechanism")? {
                     None => Mechanism::ScramSha512,
@@ -95,7 +114,7 @@ impl Settings {
                         ))
                     })?,
                 };
-                Some(Auth {
+                Some(Auth::Password {
                     mechanism,
                     username,
                     password,
@@ -141,12 +160,49 @@ impl Settings {
             ),
         };
 
+        let clusters = match options.get("clusters") {
+            None => Vec::new(),
+            Some(value) => {
+                let list = value.array().ok_or_else(|| {
+                    invalid("option `clusters` must be an array from a cluster name to its servers")
+                })?;
+                let mut clusters = Vec::new();
+                for (name, servers) in list {
+                    let name = name.to_string();
+                    let servers = strings(servers, &format!("clusters.{name}"))?;
+                    if servers.is_empty() {
+                        return Err(invalid(format!(
+                            "option `clusters.{name}` must name at least one server"
+                        )));
+                    }
+                    clusters.push((name, servers));
+                }
+                clusters
+            }
+        };
+
+        let server_failure_timeout_millis = match options.get("server_failure_timeout") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .double()
+                    .or_else(|| value.long().map(|n| n as f64))
+                    .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+                    .map(|seconds| (seconds > 0.0).then(|| (seconds * 1000.0).ceil() as u64))
+                    .ok_or_else(|| {
+                        invalid("option `server_failure_timeout` must be 0 or a positive number of seconds")
+                    })?,
+            ),
+        };
+
         Ok(Self {
             servers,
             auth,
             tls,
             timeout_millis: (timeout * 1000.0).ceil() as u64,
             max_retries,
+            clusters,
+            server_failure_timeout_millis,
         })
     }
 
@@ -164,15 +220,35 @@ impl Settings {
                 client_identity: tls.client_identity.clone(),
             });
         }
-        if let Some(auth) = &self.auth {
-            let (user, pass) = (auth.username.clone(), auth.password.clone());
-            builder = match auth.mechanism {
-                Mechanism::Plain => builder.plain(user, pass),
-                Mechanism::ScramSha512 => builder.scram(user, pass),
-                Mechanism::DigestSha256 => builder.digest(user, pass),
-            };
+        builder = match &self.auth {
+            None => builder,
+            Some(Auth::OAuthBearer { token }) => builder.oauthbearer(token.clone()),
+            Some(Auth::Password {
+                mechanism,
+                username,
+                password,
+            }) => {
+                let (user, pass) = (username.clone(), password.clone());
+                match mechanism {
+                    Mechanism::Plain => builder.plain(user, pass),
+                    Mechanism::ScramSha512 => builder.scram(user, pass),
+                    Mechanism::DigestSha256 => builder.digest(user, pass),
+                }
+            }
+        };
+        let client = builder.connect().await?;
+
+        if let Some(timeout) = self.server_failure_timeout_millis {
+            client.set_server_failure_timeout(timeout.map(Duration::from_millis));
         }
-        builder.connect().await
+        for (name, servers) in &self.clusters {
+            let mut addresses = Vec::new();
+            for server in servers {
+                addresses.extend(tokio::net::lookup_host(server.as_str()).await?);
+            }
+            client.add_cluster(name.clone(), addresses)?;
+        }
+        Ok(client)
     }
 }
 
