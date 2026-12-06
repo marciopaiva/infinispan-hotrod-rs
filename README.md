@@ -17,7 +17,7 @@ early PHP extension that exposes it to PHP userland.
 
 ## Status
 
-`hotrod-protocol` is at 0.8.0 and implements nearly all of the official
+`hotrod-protocol` is at 0.9.0 and implements nearly all of the official
 Java client's feature set: the core cache API, cluster-aware routing,
 TLS, client listeners, near caching, transactions, distributed
 counters, multimap caches, remote query, remote task execution and
@@ -51,7 +51,7 @@ results behind this.
 
 ```toml
 [dependencies]
-hotrod-protocol = "0.8"
+hotrod-protocol = "0.9"
 tokio = { version = "1", features = ["full"] }
 ```
 
