@@ -123,6 +123,25 @@ each GitHub Release for every supported PHP version and platform.
 Building from source then needs Rust, `clang` (for `bindgen`) and the
 PHP development headers, documented for those who want it.
 
+**How it was implemented** (decided on 2026-12-06):
+
+* The extension has no `config.m4`, so PIE cannot build it from source.
+  It ships only as pre-packaged binaries, which PIE 1.6.0 and newer
+  install on Linux: `pie install` works, `pie build` does not.
+* CI builds 16 binaries: PHP 8.2 to 8.5, on x86_64 and arm64, against
+  glibc and musl. They are named
+  `php_infinispan-{version}_php{X.Y}-{arch}-linux-{libc}-nts.zip`, with
+  `infinispan.so` inside. The glibc builds use Debian 12 images, so they
+  need glibc 2.36 or newer.
+* Packagist takes a package's versions from its repository's tags, and
+  this repository's tags belong to `hotrod-protocol`. So the PIE package
+  lives in a separate repository, `marciopaiva/infinispan-php`, holding
+  only its `composer.json`, README and release workflow. On a tag
+  `vX.Y.Z` that workflow checks out this repository at the tag
+  `php-ext-vX.Y.Z`, builds the binaries with
+  `php-ext/ci/build-binary.sh`, and attaches them to its own release.
+  The source stays here.
+
 ### 7. Dependencies
 
 Adding to `php-ext` only, never to `hotrod-protocol`:

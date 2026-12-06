@@ -11,3 +11,6 @@ bench/java/target/
 # Claude Code
 CLAUDE.md
 .claude/
+
+# PHP extension binaries built by php-ext/ci/build-binary.sh
+/dist/
