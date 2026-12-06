@@ -32,16 +32,22 @@ Every failure falls into one of three groups:
 * **The server predates a message shape.** 14.0 fails remote query with a
   `NullPointerException` while reading the `QueryRequest` envelope: it
   expects a field the 15.x envelope this client sends does not carry.
-* **The server changed behavior.** From 15.2 on, `assign_alias` fails
-  with ISPN000436 ("Cache ... has been requested, but no matching cache
-  configuration exists"). The request this client sends matches the Java
-  client's own `RemoteCacheManagerAdminImpl.assignAlias` byte for byte,
-  and neither the server's `CacheAssignAliasTask` nor
-  `DefaultCacheManagerAdmin.assignAlias` changed between 15.1.0.Final and
-  15.2.0.Final, so the change is elsewhere in the server and not
-  something this client can fix. Upstream issue #15190 (alias
-  reassignment and the CONFIG cache), fixed shortly before 15.2, is a
-  plausible cause that has not been confirmed.
+* **The server changed behavior.** On the 15.2, 16.0 and 16.3 images,
+  `assign_alias` fails with ISPN000436 ("Cache ... has been requested,
+  but no matching cache configuration exists"). The request this client
+  sends matches the Java client's own
+  `RemoteCacheManagerAdminImpl.assignAlias`. The cause is a server
+  regression: the fix for upstream issue #15190 (commit 4479105466, first
+  released in 15.2.6.Final) made `DefaultCacheManagerAdmin.assignAlias`
+  look up the cache that holds the alias with
+  `cacheManager.getCache(aliasName)`, and treat a null result as "no
+  previous alias". That method never returns null for an unknown name;
+  it throws ISPN000436. So assigning an alias that no cache has yet
+  fails, while moving an alias some cache already declares still works,
+  which is the only case the server's own `HotRodAdmin#testAlias`
+  covers. An earlier draft of this ADR said the server code had not
+  changed; it had compared 15.1.0.Final with 15.2.0.Final, which both
+  predate the change, while the `15.2` image is the newest 15.2 patch.
 
 ## Decision
 
@@ -55,9 +61,10 @@ Two features need more than the minimum, and are documented that way
 rather than treated as failures:
 
 * Streaming (`get_stream`, `put_stream` and their variants) needs 15.1.
-* `Administration::assign_alias` works against 15.1 only. It is kept, not
-  removed, since it is correct against the server it was written for and
-  the newer behavior may be a server bug.
+* `Administration::assign_alias` can move an alias some cache already
+  declares on every series since 15.1, but can assign a new alias only
+  up to 15.2.5. The method is kept as it is: the failure is a server bug,
+  and the client should not guess around it.
 
 Live tests read `INFINISPAN_VERSION`, the variable `ci/infinispan/setup.sh`
 already takes, and skip a feature the server under test lacks, printing
@@ -78,6 +85,5 @@ query envelope and per-server opcode checks for a release from 2022.
 * Nothing here changes the protocol version this client sends. Choosing a
   different one would need its own Propose step under this project's
   working agreement.
-* Whether `assign_alias` on 15.2 and newer is a server bug is still open.
-  If upstream confirms it and ships a fix, the version gate in the live
-  test should follow.
+* Once upstream ships a fix for the regression, the version gate on
+  assigning a new alias in the live tests should follow it.

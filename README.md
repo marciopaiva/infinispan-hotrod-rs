@@ -39,9 +39,9 @@ about `hotrod-protocol` alone.
 
 Infinispan 15.0 and newer. CI runs the live-server suite against 15.0,
 15.1, 15.2, 16.0 and 16.3. Two features need more than the minimum:
-streaming needs 15.1, and assigning a cache alias works against 15.1
-only, since 15.2 and newer reject the request the Java client itself
-sends. 14.0 is not supported. See
+streaming needs 15.1, and `assign_alias` can give a cache an alias no
+other cache has only up to 15.2.5, because of a server regression;
+moving an existing alias works on every series. 14.0 is not supported. See
 [ADR 0028](docs/adr/0028-supported-server-versions.md) for the test
 results behind this.
 
@@ -129,7 +129,7 @@ tests use.
 | Client statistics | Yes | Yes | Yes |
 | Tracing: local spans (via the `tracing` crate) | No | Yes | n/a (local-only, nothing server-side to validate against) |
 | Tracing: trace-context propagation to the server | Yes | No ([#54](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/54)) | n/a |
-| Remote administration (create/remove/list caches, reindex, index schema, config attribute, alias, templates) | Yes | Yes (assigning an alias works against Infinispan 15.1 only, see [ADR 0028](docs/adr/0028-supported-server-versions.md)) | Yes |
+| Remote administration (create/remove/list caches, reindex, index schema, config attribute, alias, templates) | Yes | Yes (assigning a new alias fails on Infinispan 15.2.6 and newer, a server regression, see [ADR 0028](docs/adr/0028-supported-server-versions.md)) | Yes |
 | Multi-cluster failover | Yes | Yes (plus proactive switch-back once an abandoned cluster recovers, and per-cluster auth/TLS overrides) | Partial (a manual switch between clusters is; automatic failover triggered by a live connection failure is covered by a fake-server unit test only, not yet by a live one) |
 | PHP extension | n/a | Not started | n/a |
 
@@ -144,8 +144,9 @@ feature is implemented and validated.
 
 ## Known limitations
 
-- Supported servers are Infinispan 15.0 and newer. Streaming needs 15.1,
-  and assigning a cache alias works against 15.1 only
+- Supported servers are Infinispan 15.0 and newer. Streaming needs 15.1.
+  On 15.2.6 and newer, a server regression makes `assign_alias` fail for
+  an alias no cache has yet; moving an existing alias still works
   ([ADR 0028](docs/adr/0028-supported-server-versions.md)).
 
 - GSSAPI authentication is not implemented
