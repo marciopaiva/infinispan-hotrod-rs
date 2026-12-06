@@ -29,14 +29,14 @@ jobs:
   live-test:
     needs: test
     runs-on: ubuntu-latest
-    # The single-node suite runs against every supported server series,
-    # the oldest first. The cluster, TLS and multi-cluster jobs below stay
+    # The single-node suite runs against every supported server series
+    # (docs/adr/0028-supported-server-versions.md), the oldest first. The cluster, TLS and multi-cluster jobs below stay
     # on one version: they test this client's own behavior, which the
     # server release does not change.
     strategy:
       fail-fast: false
       matrix:
-        infinispan: ["14.0", "15.0", "15.1", "15.2", "16.0", "16.3"]
+        infinispan: ["15.0", "15.1", "15.2", "16.0", "16.3"]
     name: live-test (Infinispan ${{ matrix.infinispan }})
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +53,7 @@ jobs:
       - name: Live-server tests
         run: cargo test --test live_server -- --ignored --skip cluster_ --skip tls_ --skip multicluster_
         env:
+          INFINISPAN_VERSION: ${{ matrix.infinispan }}
           INFINISPAN_ADDR: 127.0.0.1:11222
           INFINISPAN_USER: testuser
           INFINISPAN_PASS: testpass
