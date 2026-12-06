@@ -6,6 +6,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `HotRodClient::builder()`, which sets up a client in one expression:
+  servers as `host:port` names it resolves itself, TLS, timeout, retries
+  and a SASL mechanism. `connect` returns only once the client is
+  authenticated, so there is no window where it is connected but not
+  yet authenticated. The step-by-step `connect` and `authenticate_*`
+  API is unchanged (`docs/adr/0030-client-builder.md`).
+
 ### Changed
 
 - Drop the `rustls-pemfile` dependency, unmaintained (RUSTSEC-2025-0134).
