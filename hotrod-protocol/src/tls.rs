@@ -16,6 +16,7 @@ use std::task::{Context, Poll};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::{verify_server_cert_signed_by_trust_anchor, WebPkiServerVerifier};
+use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{
     CertificateDer, PrivateKeyDer, ServerName, SignatureVerificationAlgorithm, UnixTime,
 };
@@ -185,7 +186,7 @@ fn load_root_store(ca_certificate: Option<&[u8]>) -> Result<RootCertStore> {
     let mut store = RootCertStore::empty();
     match ca_certificate {
         Some(pem) => {
-            for cert in rustls_pemfile::certs(&mut std::io::Cursor::new(pem)) {
+            for cert in CertificateDer::pem_slice_iter(pem) {
                 let cert = cert.map_err(|err| {
                     Error::InvalidTlsMaterial(format!("invalid CA certificate PEM: {err}"))
                 })?;
@@ -215,22 +216,22 @@ fn load_client_identity(
     client_identity: &(Vec<u8>, Vec<u8>),
 ) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
     let (cert_pem, key_pem) = client_identity;
-    let certs: Vec<CertificateDer<'static>> =
-        rustls_pemfile::certs(&mut std::io::Cursor::new(cert_pem))
-            .collect::<std::result::Result<_, _>>()
-            .map_err(|err| {
-                Error::InvalidTlsMaterial(format!("invalid client certificate PEM: {err}"))
-            })?;
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(cert_pem)
+        .collect::<std::result::Result<_, _>>()
+        .map_err(|err| {
+            Error::InvalidTlsMaterial(format!("invalid client certificate PEM: {err}"))
+        })?;
     if certs.is_empty() {
         return Err(Error::InvalidTlsMaterial(
             "client_identity certificate PEM contains no certificate".to_string(),
         ));
     }
-    let key = rustls_pemfile::private_key(&mut std::io::Cursor::new(key_pem))
-        .map_err(|err| Error::InvalidTlsMaterial(format!("invalid client key PEM: {err}")))?
-        .ok_or_else(|| {
+    let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|err| match err {
+        pem::Error::NoItemsFound => {
             Error::InvalidTlsMaterial("client_identity key PEM contains no private key".to_string())
-        })?;
+        }
+        err => Error::InvalidTlsMaterial(format!("invalid client key PEM: {err}")),
+    })?;
     Ok((certs, key))
 }
 
@@ -302,6 +303,60 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+
+    fn identity_with(cert_pem: &[u8], key_pem: &[u8]) -> Result<()> {
+        load_client_identity(&(cert_pem.to_vec(), key_pem.to_vec())).map(|_| ())
+    }
+
+    fn invalid_material_message(result: Result<()>) -> String {
+        match result {
+            Err(Error::InvalidTlsMaterial(message)) => message,
+            other => panic!("expected InvalidTlsMaterial, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn client_identity_pem_errors_are_reported_as_before() {
+        let key = KeyPair::generate().unwrap();
+        let cert = CertificateParams::new(vec!["client".to_owned()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        let (cert_pem, key_pem) = (cert.pem(), key.serialize_pem());
+
+        assert!(identity_with(cert_pem.as_bytes(), key_pem.as_bytes()).is_ok());
+
+        // A certificate where the key belongs: no private key in that PEM.
+        let message =
+            invalid_material_message(identity_with(cert_pem.as_bytes(), cert_pem.as_bytes()));
+        assert_eq!(message, "client_identity key PEM contains no private key");
+
+        let message =
+            invalid_material_message(identity_with(key_pem.as_bytes(), key_pem.as_bytes()));
+        assert_eq!(
+            message,
+            "client_identity certificate PEM contains no certificate"
+        );
+
+        let corrupt = b"-----BEGIN PRIVATE KEY-----\n!!!not base64!!!\n-----END PRIVATE KEY-----\n";
+        let message = invalid_material_message(identity_with(cert_pem.as_bytes(), corrupt));
+        assert!(message.starts_with("invalid client key PEM: "), "{message}");
+    }
+
+    #[test]
+    fn a_corrupt_ca_pem_is_rejected() {
+        let corrupt = b"-----BEGIN CERTIFICATE-----\n!!!not base64!!!\n-----END CERTIFICATE-----\n";
+        match load_root_store(Some(corrupt)) {
+            Err(Error::InvalidTlsMaterial(message)) => {
+                assert!(
+                    message.starts_with("invalid CA certificate PEM: "),
+                    "{message}"
+                );
+            }
+            Err(other) => panic!("expected InvalidTlsMaterial, got {other:?}"),
+            Ok(_) => panic!("a corrupt CA PEM was accepted"),
+        }
+    }
 
     #[test]
     fn debug_never_prints_tls_material() {

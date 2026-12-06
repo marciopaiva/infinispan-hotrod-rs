@@ -8,6 +8,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Drop the `rustls-pemfile` dependency, unmaintained (RUSTSEC-2025-0134).
+  PEM certificates and keys are now parsed with the `rustls-pki-types`
+  API that `rustls` already re-exports, so no dependency is added in its
+  place. Error messages for invalid TLS material are unchanged.
 - Declare `rust-version = "1.88"`, the minimum the crate has needed since
   0.8.2 moved to `sha2` 0.11. CI now builds the library with that
   toolchain, and checks every change for public API breaks with
