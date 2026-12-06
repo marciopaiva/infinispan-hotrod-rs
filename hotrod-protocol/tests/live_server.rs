@@ -1374,6 +1374,20 @@ async fn strong_counter_round_trips_against_a_real_server() {
         .await
         .expect("define should succeed against a real server");
     assert!(created, "expected the counter to be created now");
+    assert!(
+        !counters
+            .define(
+                counter_name,
+                CounterConfiguration {
+                    counter_type: CounterType::UnboundedStrong,
+                    initial_value: 0,
+                    storage: Storage::Volatile,
+                },
+            )
+            .await
+            .expect("defining an existing counter should not error"),
+        "defining an existing counter should report that it was not created"
+    );
 
     assert!(counters.is_defined(counter_name).await.expect("is_defined"));
     assert!(!counters

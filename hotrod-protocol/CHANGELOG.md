@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `CounterManager::define` returned `true` for a counter that was
+  already defined. A real server answers `NOT_PUT_REMOVED_REPLACED` in
+  that case, which the client read as "created now". It now returns
+  `true` only when the server created the counter, and a live test
+  defines the same counter twice.
+
 ## [0.8.4] - 2026-12-06
 
 ### Added
