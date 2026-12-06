@@ -25,8 +25,10 @@ impl HotRodConnection {
     /// Defines a counter with `config` if it is not already defined.
     /// `COUNTER_CREATE` carries no response body either way: the
     /// returned `true`/`false` (created now vs. already defined,
-    /// idempotent) comes entirely from the status byte, confirmed
-    /// against `DefineCounterOperation.createResponse`.
+    /// idempotent) comes entirely from the status byte. A real server
+    /// answers `SUCCESS` when it created the counter and
+    /// `NOT_PUT_REMOVED_REPLACED` when the name was already defined, so
+    /// only a success status means "created now".
     pub(crate) async fn counter_define(
         &mut self,
         name: &str,
@@ -42,7 +44,7 @@ impl HotRodConnection {
             let (_message_id, header) = self
                 .write_and_read_header(&cache_name, OpCode::CounterCreate, &body)
                 .await?;
-            Ok(!header.status.has_previous())
+            Ok(header.status.is_success())
         })
         .await;
         self.end_operation(result.is_ok());
@@ -346,7 +348,7 @@ mod tests {
 
     #[tokio::test]
     async fn counter_define_returns_false_when_already_defined() {
-        let (created, server) = serve_counter_create(0x03).await;
+        let (created, server) = serve_counter_create(0x01).await;
         assert!(!created);
         server.await.unwrap();
     }
