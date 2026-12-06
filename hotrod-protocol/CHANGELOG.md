@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Drop the `rustls-pemfile` dependency, unmaintained (RUSTSEC-2025-0134).
+  PEM certificates and keys are now parsed with the `rustls-pki-types`
+  API that `rustls` already re-exports, so no dependency is added in its
+  place. Error messages for invalid TLS material are unchanged.
+
 ## [0.8.3] - 2026-12-06
 
 ### Added
