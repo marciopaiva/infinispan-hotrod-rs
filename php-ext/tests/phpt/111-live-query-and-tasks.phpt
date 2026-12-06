@@ -7,7 +7,11 @@ Live: schema registration, queries, statements and server tasks
 require __DIR__ . '/live.inc';
 $client = live_client();
 $client->registerProtoSchema('php_live_test.proto', "package php_live_test;\nmessage Widget {\n   optional string name = 1;\n}\n");
-$cache = $client->cache('');
+// A cache of its own: the default cache holds other tests' values,
+// which are not Protobuf, and a query reads every entry.
+$name = 'php-query-' . bin2hex(random_bytes(4));
+$client->admin()->createCache($name, configuration: '<local-cache><encoding media-type="application/x-protostream"/></local-cache>', volatile: true);
+$cache = $client->cache($name);
 
 $result = $cache->query('FROM php_live_test.Widget WHERE name = :name', ['name' => 'x'], offset: 0, limit: 10);
 var_dump($result['hit_count'], $result['hit_count_exact'], $result['rows']);
@@ -16,10 +20,13 @@ try { $cache->query('FROM php_live_test.Widget', ['name' => [1]]); } catch (Valu
 try { $cache->query('FROM no.Such'); } catch (Infinispan\ServerException $e) { echo "ServerException\n"; }
 var_dump($cache->executeStatement('DELETE FROM php_live_test.Widget WHERE name = :name', ['name' => 'x']));
 
-$names = json_decode($cache->execute('@@cache@names'), true);
+$client->admin()->removeCache($name);
+
+$tasks = $client->cache('');
+$names = json_decode($tasks->execute('@@cache@names'), true);
 var_dump(in_array('transactional-test', $names, true));
-try { $cache->execute('no-such-task'); } catch (Infinispan\ServerException $e) { echo "ServerException\n"; }
-try { $cache->execute('@@cache@names', ['a' => 1]); } catch (ValueError $e) { echo "ValueError: ", $e->getMessage(), "\n"; }
+try { $tasks->execute('no-such-task'); } catch (Infinispan\ServerException $e) { echo "ServerException\n"; }
+try { $tasks->execute('@@cache@names', ['a' => 1]); } catch (ValueError $e) { echo "ValueError: ", $e->getMessage(), "\n"; }
 ?>
 --EXPECT--
 int(0)
