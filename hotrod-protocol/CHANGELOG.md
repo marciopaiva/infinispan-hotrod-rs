@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-06
+
 ### Added
 
 - `CacheListener::next_timeout` and `CounterListener::next_timeout`,
