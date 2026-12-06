@@ -301,30 +301,63 @@ impl CacheListener {
     /// read alone, rather than busy-looping on an `Err` that would
     /// otherwise resolve again immediately on every repoll.
     pub async fn next(&mut self) -> Option<Result<CacheEvent>> {
+        let magic = match self.frame_start().await {
+            Ok(magic) => magic,
+            Err(early) => return early,
+        };
+        Some(self.frame_rest(magic).await)
+    }
+
+    /// `next`, but gives up after `wait` if no event has started to
+    /// arrive: `Some(Ok(None))` then, and the listener stays usable.
+    /// Safe to call with a short `wait` in a polling loop, unlike
+    /// wrapping `next` in `tokio::time::timeout`: that can cancel `next`
+    /// partway through a frame and poison the listener, losing the
+    /// event. Here `wait` only bounds the wait for a frame's first byte;
+    /// once it has arrived, the rest of the frame is read in full.
+    pub async fn next_timeout(&mut self, wait: Duration) -> Option<Result<Option<CacheEvent>>> {
+        let magic = match tokio::time::timeout(wait, self.frame_start()).await {
+            Err(_) => return Some(Ok(None)),
+            Ok(Ok(magic)) => magic,
+            Ok(Err(early)) => return early.map(|result| result.map(Some)),
+        };
+        Some(self.frame_rest(magic).await.map(Some))
+    }
+
+    /// Waits for the first byte of the next frame. Cancel-safe: nothing
+    /// is consumed until that byte is returned. `Err` carries what `next`
+    /// returns without reading a frame (a clean close, an I/O error, a
+    /// cluster switch, a poisoned listener).
+    ///
+    /// A clean close is only a `None` when it happens before any byte of
+    /// a new frame has arrived; once the magic byte is in, this client is
+    /// committed to that frame, and `poisoned` stays set until it is
+    /// parsed in full, so neither a later clean close nor a caller
+    /// dropping `next` mid-frame is ever mistaken for one.
+    async fn frame_start(&mut self) -> std::result::Result<u8, Option<Result<CacheEvent>>> {
         if self.poisoned {
-            return Some(Err(Error::PoisonedConnection));
+            return Err(Some(Err(Error::PoisonedConnection)));
         }
-        // A clean close is only a `None` when it happens before any byte
-        // of a new frame has arrived; once the magic byte is in, this
-        // client is committed to that frame, and `poisoned` stays set
-        // until it is parsed in full, so neither a later clean close nor
-        // this call being dropped mid-frame is ever mistaken for one.
-        let magic = tokio::select! {
+        tokio::select! {
             biased;
             Ok(()) = self.generation_rx.changed() => {
                 self.poisoned = true;
-                return Some(Err(Error::ListenerClusterSwitched));
+                Err(Some(Err(Error::ListenerClusterSwitched)))
             }
             byte = self.stream.read_u8() => match byte {
-                Ok(byte) => byte,
-                Err(io_err) if io_err.kind() == io::ErrorKind::UnexpectedEof => return None,
-                Err(io_err) => return Some(Err(Error::Io(io_err))),
+                Ok(byte) => Ok(byte),
+                Err(io_err) if io_err.kind() == io::ErrorKind::UnexpectedEof => Err(None),
+                Err(io_err) => Err(Some(Err(Error::Io(io_err)))),
             },
-        };
+        }
+    }
+
+    /// Reads the rest of a frame whose first byte `frame_start` returned.
+    async fn frame_rest(&mut self, magic: u8) -> Result<CacheEvent> {
         self.poisoned = true;
         let result = read_event_after_magic(&mut self.stream, magic, &self.listener_id).await;
         self.poisoned = result.is_err();
-        Some(result)
+        result
     }
 
     /// Unregisters the listener and waits for the server's confirmation,
@@ -610,6 +643,127 @@ pub(crate) mod tests {
         .expect("register");
 
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn next_timeout_returns_none_when_no_event_arrives_and_keeps_listening() {
+        let tcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp_listener.local_addr().unwrap();
+        let (go_tx, go_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = tcp_listener.accept().await.unwrap();
+            let (id, listener_id) = read_listener_id(&mut stream).await;
+            stream
+                .write_all(&response_header(id, 0x26, 0x00))
+                .await
+                .unwrap();
+            go_rx.await.unwrap();
+            let created = event_frame(0, 0x60, &listener_id, 0, false, b"late", Some(3));
+            stream.write_all(&created).await.unwrap();
+            stream
+        });
+
+        let conn = HotRodConnection::connect(addr, "my-cache").await.unwrap();
+        let mut listener = CacheListener::register(
+            conn,
+            b"my-cache",
+            Duration::from_secs(5),
+            &ListenOptions::default(),
+            watch::channel(0).1,
+        )
+        .await
+        .expect("register");
+
+        assert!(matches!(
+            listener.next_timeout(Duration::from_millis(50)).await,
+            Some(Ok(None))
+        ));
+        assert!(matches!(
+            listener.next_timeout(Duration::ZERO).await,
+            Some(Ok(None))
+        ));
+        go_tx.send(()).unwrap();
+        assert_eq!(
+            listener
+                .next_timeout(Duration::from_secs(5))
+                .await
+                .unwrap()
+                .unwrap(),
+            Some(CacheEvent::Created {
+                key: b"late".to_vec(),
+                version: 3,
+                is_retried: false,
+            })
+        );
+        let _stream = server.await.unwrap();
+    }
+
+    /// The failure `next_timeout` exists for: a frame whose bytes arrive
+    /// further apart than the caller's timeout. Wrapping `next` in a
+    /// timeout would cancel it mid-frame and poison the listener; this
+    /// reads the whole frame and stays usable.
+    #[tokio::test]
+    async fn next_timeout_reads_a_frame_that_arrives_slower_than_the_timeout() {
+        let tcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp_listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = tcp_listener.accept().await.unwrap();
+            let (id, listener_id) = read_listener_id(&mut stream).await;
+            stream
+                .write_all(&response_header(id, 0x26, 0x00))
+                .await
+                .unwrap();
+            let first = event_frame(0, 0x61, &listener_id, 0, false, b"split", Some(9));
+            let (head, tail) = first.split_at(3);
+            stream.write_all(head).await.unwrap();
+            stream.flush().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            stream.write_all(tail).await.unwrap();
+            let second = event_frame(0, 0x62, &listener_id, 0, false, b"split", None);
+            stream.write_all(&second).await.unwrap();
+            stream
+        });
+
+        let conn = HotRodConnection::connect(addr, "my-cache").await.unwrap();
+        let mut listener = CacheListener::register(
+            conn,
+            b"my-cache",
+            Duration::from_secs(5),
+            &ListenOptions::default(),
+            watch::channel(0).1,
+        )
+        .await
+        .expect("register");
+
+        let mut events = Vec::new();
+        for _ in 0..40 {
+            if let Some(event) = listener
+                .next_timeout(Duration::from_millis(20))
+                .await
+                .unwrap()
+                .unwrap()
+            {
+                events.push(event);
+                if events.len() == 2 {
+                    break;
+                }
+            }
+        }
+        assert_eq!(
+            events,
+            vec![
+                CacheEvent::Modified {
+                    key: b"split".to_vec(),
+                    version: 9,
+                    is_retried: false,
+                },
+                CacheEvent::Removed {
+                    key: b"split".to_vec(),
+                    is_retried: false,
+                },
+            ]
+        );
+        let _stream = server.await.unwrap();
     }
 
     #[tokio::test]
