@@ -26,6 +26,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
   toolchain, and checks every change for public API breaks with
   `cargo-semver-checks` (`docs/adr/0029-msrv-and-semver-checks.md`).
 
+### Documentation
+
+- `assign_alias` on Infinispan 15.2.6 and newer fails only for an alias
+  no cache has yet, because of a server regression introduced by the fix
+  for upstream issue #15190. Moving an alias that a cache already
+  declares works on every series, and a new live test covers it. ADR
+  0028 is corrected: it had said the server code had not changed.
+
 ## [0.8.3] - 2026-12-06
 
 ### Added

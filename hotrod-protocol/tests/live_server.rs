@@ -1069,6 +1069,89 @@ async fn administration_create_cache_names_and_remove_round_trip_against_a_real_
     );
 }
 
+/// Moves an alias that one cache's configuration already declares to
+/// another cache. Unlike assigning a new alias, this works on every server
+/// series since 15.1, and is what the server's own `HotRodAdmin#testAlias`
+/// covers.
+#[tokio::test]
+#[ignore]
+async fn assign_alias_moves_an_existing_alias_to_another_cache() {
+    if !server_has("the assignAlias task", (15, 1)) {
+        return;
+    }
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let client = HotRodClient::connect(&[addr]).await.expect("connect");
+    client
+        .authenticate_plain(
+            "",
+            &env_or("INFINISPAN_USER", "testuser"),
+            &env_or("INFINISPAN_PASS", "testpass"),
+        )
+        .await
+        .expect("authenticate");
+    let admin = client.administration();
+    let (first, second, alias) = (
+        "ci-alias-move-first",
+        "ci-alias-move-second",
+        "ci-alias-move",
+    );
+
+    // Best-effort cleanup from a previous run that failed partway.
+    let _ = admin.remove_cache(first).await;
+    let _ = admin.remove_cache(second).await;
+
+    let definition = |aliases: &str| {
+        format!(
+            "<distributed-cache{aliases}><encoding media-type=\"application/octet-stream\"/></distributed-cache>"
+        )
+    };
+    admin
+        .create_cache(
+            first,
+            CacheConfig::Definition(definition(&format!(" aliases=\"{alias}\""))),
+        )
+        .await
+        .expect("create the cache that declares the alias");
+    admin
+        .create_cache(second, CacheConfig::Definition(definition("")))
+        .await
+        .expect("create the cache the alias moves to");
+
+    let put = |cache: &'static str, value: &'static [u8]| {
+        let cache = client.cache(cache);
+        async move {
+            cache
+                .put(b"key", value, Expiration::Default, Expiration::Default)
+                .await
+                .expect("put");
+        }
+    };
+    put(first, b"first").await;
+    put(second, b"second").await;
+
+    let through_alias = client.cache(alias);
+    assert_eq!(
+        through_alias.get(b"key").await.expect("get").as_deref(),
+        Some(&b"first"[..])
+    );
+
+    admin
+        .assign_alias(alias, second)
+        .await
+        .expect("moving an existing alias should succeed");
+    assert_eq!(
+        through_alias.get(b"key").await.expect("get").as_deref(),
+        Some(&b"second"[..]),
+        "the alias should now point at the second cache"
+    );
+
+    let _ = admin.remove_cache(first).await;
+    let _ = admin.remove_cache(second).await;
+}
+
 #[tokio::test]
 #[ignore]
 async fn administration_additional_tasks_round_trip_against_a_real_server() {
@@ -1114,9 +1197,12 @@ async fn administration_additional_tasks_round_trip_against_a_real_server() {
         .await
         .expect("update_configuration_attribute should succeed against a real server");
 
-    // The assignAlias task first appears in 15.1, and from 15.2 on the
-    // server rejects the same request the Java client sends (ISPN000436,
-    // see the ADR above), so this part only runs against 15.1 itself.
+    // The assignAlias task first appears in 15.1. From 15.2.6 on, the
+    // server rejects an alias no cache has yet (ISPN000436), a regression
+    // from its fix for upstream issue #15190; see ADR 0028. The 15.2 image
+    // is the newest 15.2 patch, so this part runs against 15.1 only.
+    // Reassigning an existing alias still works everywhere, and is
+    // covered by the next test.
     if server_has("the assignAlias task", (15, 1)) && server_series() < (15, 2) {
         client
             .administration()
@@ -1145,7 +1231,7 @@ async fn administration_additional_tasks_round_trip_against_a_real_server() {
             .expect("value written through the alias should be visible under the real cache name");
         assert_eq!(value, b"alias-value".to_vec());
     } else if server_series() >= (15, 2) {
-        eprintln!("skipped: assign_alias, which Infinispan 15.2 and newer reject");
+        eprintln!("skipped: assigning a new alias, which Infinispan 15.2.6 and newer reject");
     }
 
     client
