@@ -32,6 +32,8 @@ impl NearCache {
 
 #[php_impl]
 impl NearCache {
+    /// The cache's name, as given to `Client::nearCache`, so code that
+    /// receives a handle can tell which cache it reads.
     pub fn get_name(&self) -> String {
         self.name.clone()
     }

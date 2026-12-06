@@ -152,6 +152,17 @@ pub(crate) fn pid() -> u32 {
     std::process::id()
 }
 
+/// Drops `value`, an object's connection or cursor, unless this is not
+/// the process that opened it. After a fork, dropping it in the child
+/// would remove the socket from the epoll instance the child shares with
+/// the parent, and the parent would never be woken for it again; the
+/// child leaks it instead, as it leaks the inherited runtime.
+pub(crate) fn release<T>(opened_in: u32, value: T) {
+    if opened_in != std::process::id() {
+        std::mem::forget(value);
+    }
+}
+
 /// Runs `fut` on this process's runtime, for an object that keeps a
 /// connection opened by an earlier call. `opened_in` is the process that
 /// call ran in: after a fork that connection belongs to the parent, so

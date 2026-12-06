@@ -467,12 +467,14 @@ impl Cache {
             })
             .collect::<PhpResult<_>>()?;
         let request = keys.clone();
-        let mut found = self.run(async move |cache| cache.get_all(&request).await)?;
+        let found = self.run(async move |cache| cache.get_all(&request).await)?;
 
         let mut result = ZendHashTable::with_capacity(u32::try_from(keys.len()).unwrap_or(0));
         for (key, name) in keys.iter().zip(names) {
-            let inserted = match found.remove(key) {
-                Some(value) => result.insert(ArrayKey::from(name), Binary::from(value)),
+            // `get`, not `remove`: a key listed twice must find its value
+            // both times.
+            let inserted = match found.get(key) {
+                Some(value) => result.insert(ArrayKey::from(name), Binary::from(value.clone())),
                 None => result.insert(ArrayKey::from(name), ()),
             };
             inserted.map_err(|err| invalid(format!("cannot build the result array: {err}")))?;
