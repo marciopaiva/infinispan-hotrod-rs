@@ -86,14 +86,17 @@ infinispan:caches`), so users no longer edit the server's XML by hand.
   ...)` commits when the callable returns and rolls back when it
   throws. A transaction still open at the end of the request is rolled
   back.
-* `$cache->iterate(batch: 100)`: a `Generator` of key and value pairs,
-  one server round trip per batch.
+* `$cache->iterate(batch: 100)`: key and value pairs for `foreach`,
+  one server round trip per batch. `ext-php-rs` cannot build a
+  `Generator`, so it returns an `Infinispan\CacheIterator` that
+  implements `\Iterator`, which `foreach` and `iterator_to_array` use
+  the same way.
 * `$client->registerProtoSchema($name, $proto)` and
   `$cache->query($ickle, $params)`. Projections come back as PHP
   scalars and entities as Protobuf bytes, decoded with
   `google/protobuf` or anything else. `DELETE` and `UPDATE` go through
   `execute`.
-* `$cache->getStream($key, callable $onChunk)` and
+* `$cache->getStream($key, callable $callback)` and
   `$cache->putStream($key, iterable $chunks)`.
 * `$cache->execute($task, $params)`: bytes in and out.
 * Options: `oauth_token`, `clusters` for failover, and

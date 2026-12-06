@@ -15,6 +15,10 @@ $cases = [
     ['tls' => ['cert_file' => __FILE__]],
     ['tls' => ['nope' => 1]],
     ['sever' => 'typo:11222'],
+    ['servers' => '127.0.0.1:1', 'oauth_token' => 't', 'username' => 'u', 'password' => 'p'],
+    ['servers' => '127.0.0.1:1', 'clusters' => 'backup'],
+    ['servers' => '127.0.0.1:1', 'clusters' => ['backup' => []]],
+    ['servers' => '127.0.0.1:1', 'server_failure_timeout' => -1],
 ];
 foreach ($cases as $options) {
     try {
@@ -39,4 +43,8 @@ option `tls.ca_file`: cannot read `/no/such/file.pem`: %s
 options `tls.cert_file` and `tls.key_file` must be given together
 unknown option `tls.nope`
 unknown option `sever`
+option `oauth_token` cannot be combined with `username` and `password`
+option `clusters` must be an array from a cluster name to its servers
+option `clusters.backup` must name at least one server
+option `server_failure_timeout` must be 0 or a positive number of seconds
 int(0)

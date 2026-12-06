@@ -9,6 +9,22 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Added
+
+- `Infinispan\Multimap`, from `Client::multimap()` (ADR 0032, phase 2).
+- `Cache::transaction()`, which runs a callable with an
+  `Infinispan\Transaction` and commits its writes when it returns.
+- `Cache::iterate()`, an `Iterator` over every entry, one batch per round
+  trip.
+- `Client::registerProtoSchema()`, `Cache::query()` and
+  `Cache::executeStatement()`, for Ickle queries.
+- `Cache::getStream()` and `Cache::putStream()`, for values too large to
+  hold whole.
+- `Cache::execute()`, for server tasks.
+- The options `oauth_token`, `clusters` and `server_failure_timeout`.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

@@ -77,6 +77,32 @@ pub(crate) fn run<T>(
     process.runtime.block_on(op(client)).map_err(to_php)
 }
 
+/// The current process ID, recorded by objects that keep a connection
+/// open between calls (iterators, streams, transactions).
+pub(crate) fn pid() -> u32 {
+    std::process::id()
+}
+
+/// Runs `fut` on this process's runtime, for an object that keeps a
+/// connection opened by an earlier call. `opened_in` is the process that
+/// call ran in: after a fork that connection belongs to the parent, so
+/// the child gets a `ConnectionException` rather than a corrupted stream.
+pub(crate) fn block_on<T>(
+    opened_in: u32,
+    fut: impl std::future::Future<Output = hotrod_protocol::Result<T>>,
+) -> PhpResult<T> {
+    let guard = PROCESS.lock().unwrap_or_else(|p| p.into_inner());
+    let pid = std::process::id();
+    match guard.as_ref().filter(|process| process.pid == pid) {
+        Some(process) if opened_in == pid => process.runtime.block_on(fut).map_err(to_php),
+        _ => Err(ext_php_rs::exception::PhpException::from_class::<
+            ConnectionException,
+        >(
+            "this object was opened in another process; open it again after a fork".to_owned(),
+        )),
+    }
+}
+
 /// What this process holds, for `infinispan_process_info()`.
 pub(crate) struct Info {
     pub(crate) pid: u32,

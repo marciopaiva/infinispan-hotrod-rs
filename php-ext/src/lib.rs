@@ -11,13 +11,18 @@
 mod admin;
 mod counters;
 mod errors;
+mod iteration;
+mod multimap;
 mod process;
+mod query;
 mod settings;
+mod streams;
+mod transaction;
 
 use ext_php_rs::binary::Binary;
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::prelude::*;
-use ext_php_rs::types::{ArrayKey, ZendHashTable};
+use ext_php_rs::types::{ArrayKey, Iterable, ZendCallable, ZendHashTable};
 use std::time::{Duration, SystemTime};
 
 use hotrod_protocol::{Expiration, VersionedResult, VersionedValue};
@@ -28,7 +33,10 @@ use crate::errors::{
     invalid, AuthenticationException, ConnectionException, CounterNotFoundException,
     CounterOutOfBoundsException, InfinispanException, ServerException, TimeoutException,
 };
+use crate::iteration::CacheIterator;
+use crate::multimap::Multimap;
 use crate::settings::Settings;
+use crate::transaction::Transaction;
 
 /// A connection to an Infinispan cluster.
 ///
@@ -91,6 +99,27 @@ impl Client {
         Counters {
             settings: self.settings.clone(),
         }
+    }
+
+    /// A handle for one multimap cache, where each key holds a
+    /// collection of values. With `duplicates`, the same value can be
+    /// added to a key more than once; the cache must allow it too.
+    #[php(defaults(duplicates = false))]
+    pub fn multimap(&self, name: String, duplicates: bool) -> Multimap {
+        Multimap {
+            settings: self.settings.clone(),
+            name,
+            duplicates,
+        }
+    }
+
+    /// Registers a Protobuf schema (`.proto` source) under `name`, so
+    /// caches can store and query its messages. Registering again
+    /// replaces it.
+    pub fn register_proto_schema(&self, name: String, schema: String) -> PhpResult<()> {
+        process::run(&self.settings, async move |client| {
+            client.register_proto_schema(&name, &schema).await
+        })
     }
 
     /// One entry per connection pool this process keeps for these
@@ -202,6 +231,13 @@ fn keys(list: &ZendHashTable) -> PhpResult<Vec<Vec<u8>>> {
 }
 
 impl Cache {
+    /// The `RemoteCache`, for an operation that keeps its connection
+    /// across PHP calls.
+    fn handle(&self) -> PhpResult<hotrod_protocol::RemoteCache> {
+        let name = self.name.clone();
+        process::run(&self.settings, async move |client| Ok(client.cache(name)))
+    }
+
     fn run<T>(
         &self,
         op: impl AsyncFnOnce(hotrod_protocol::RemoteCache) -> hotrod_protocol::Result<T>,
@@ -445,6 +481,130 @@ impl Cache {
     pub fn clear(&self) -> PhpResult<()> {
         self.run(async move |cache| cache.clear().await)
     }
+
+    /// Every entry of the cache, for `foreach`, as key and value
+    /// strings. The server sends `batch` entries per round trip. Entries
+    /// written meanwhile may or may not be seen.
+    #[php(defaults(batch = 100))]
+    pub fn iterate(&self, batch: i64) -> PhpResult<CacheIterator> {
+        let batch = u32::try_from(batch)
+            .ok()
+            .filter(|batch| *batch > 0)
+            .ok_or_else(|| invalid("`batch` must be a positive number"))?;
+        Ok(CacheIterator {
+            settings: self.settings.clone(),
+            cache: self.name.clone(),
+            batch,
+            opened_in: 0,
+            cursor: None,
+            current: None,
+        })
+    }
+
+    /// Runs `body` with an `Infinispan\Transaction` and commits its
+    /// writes when it returns. Returns false when the server rolled the
+    /// transaction back because a value it read changed meanwhile, and
+    /// none of its writes happened. When `body` throws, nothing is
+    /// written. The cache must be transactional on the server.
+    pub fn transaction(&self, body: ZendCallable) -> PhpResult<bool> {
+        let cache = self.handle()?;
+        transaction::run(cache, body)
+    }
+
+    /// Runs an Ickle query, with `params` from name to scalar for its
+    /// `:name` placeholders. Returns `hit_count`, `hit_count_exact` and
+    /// `rows`: each row is an entity's Protobuf bytes, or a list of the
+    /// projected values for `SELECT a, b`.
+    pub fn query(
+        &self,
+        ickle: String,
+        params: Option<&ZendHashTable>,
+        offset: Option<i64>,
+        limit: Option<i64>,
+    ) -> PhpResult<ZBox<ZendHashTable>> {
+        let params = params.map(query::params).transpose()?.unwrap_or_default();
+        let limit = limit
+            .map(|limit| i32::try_from(limit).map_err(|_| invalid("`limit` is too large")))
+            .transpose()?;
+        let found = self.run(async move |cache| {
+            let mut query = cache.query(ickle);
+            for (name, value) in params {
+                query = query.param(name, value);
+            }
+            if let Some(offset) = offset {
+                query = query.start_offset(offset);
+            }
+            if let Some(limit) = limit {
+                query = query.max_results(limit);
+            }
+            query.execute().await
+        })?;
+        query::result(found)
+    }
+
+    /// Runs an Ickle `DELETE` or `UPDATE` statement. Returns how many
+    /// entries it changed.
+    pub fn execute_statement(
+        &self,
+        ickle: String,
+        params: Option<&ZendHashTable>,
+    ) -> PhpResult<i64> {
+        let params = params.map(query::params).transpose()?.unwrap_or_default();
+        self.run(async move |cache| {
+            let mut query = cache.query(ickle);
+            for (name, value) in params {
+                query = query.param(name, value);
+            }
+            query.execute_statement().await
+        })
+        .map(i64::from)
+    }
+
+    /// Hands the value under `key` to `callback` one chunk at a time, so
+    /// it is never held whole. Returns whether the key exists. Needs
+    /// Infinispan 15.1 or newer.
+    #[php(defaults(batch = 65536))]
+    pub fn get_stream(
+        &self,
+        key: Binary<u8>,
+        callback: ZendCallable,
+        batch: i64,
+    ) -> PhpResult<bool> {
+        let batch = u32::try_from(batch)
+            .ok()
+            .filter(|batch| *batch > 0)
+            .ok_or_else(|| invalid("`batch` must be a positive number of bytes"))?;
+        streams::get(self.handle()?, key.into(), callback, batch)
+    }
+
+    /// Stores the strings `chunks` yields, joined, as the value under
+    /// `key`, sending them as they come. Nothing is stored unless every
+    /// chunk arrives. Needs Infinispan 15.1 or newer.
+    #[php(defaults(ttl = 0))]
+    pub fn put_stream(&self, key: Binary<u8>, chunks: Iterable, ttl: i64) -> PhpResult<()> {
+        let lifespan = lifespan(ttl)?;
+        streams::put(self.handle()?, key.into(), chunks, lifespan)
+    }
+
+    /// Runs the server task `task` with `params`, from name to string,
+    /// and returns its result as a string.
+    pub fn execute(&self, task: String, params: Option<&ZendHashTable>) -> PhpResult<Binary<u8>> {
+        let params: Vec<(String, Vec<u8>)> = match params {
+            None => Vec::new(),
+            Some(params) => params
+                .iter()
+                .map(|(name, value)| {
+                    let value = value
+                        .zend_str()
+                        .map(|value| value.as_bytes().to_vec())
+                        .ok_or_else(|| invalid("every task parameter must be a string"))?;
+                    Ok((name.to_string(), value))
+                })
+                .collect::<PhpResult<_>>()?,
+        };
+        self.run(async move |cache| cache.execute(task, &params).await)
+            .map(Binary::from)
+    }
 }
 
 /// What this process holds: its process ID, the process its runtime was
@@ -538,5 +698,8 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
         .class::<Counters>()
         .class::<StrongCounter>()
         .class::<WeakCounter>()
+        .class::<Multimap>()
+        .class::<Transaction>()
+        .class::<CacheIterator>()
         .function(wrap_function!(infinispan_process_info))
 }

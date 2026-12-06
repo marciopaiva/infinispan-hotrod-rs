@@ -23,6 +23,9 @@ class Client
      *     tls?: bool|array{server_name?: string, ca_file?: string, cert_file?: string, key_file?: string},
      *     timeout?: int|float,
      *     max_retries?: int,
+     *     oauth_token?: string,
+     *     clusters?: array<string, string|list<string>>,
+     *     server_failure_timeout?: int|float,
      * } $options
      * @throws Exception
      * @throws \ValueError
@@ -32,6 +35,8 @@ class Client
     public function cache(string $name): Cache {}
     public function admin(): Admin {}
     public function counters(): Counters {}
+    public function multimap(string $name, bool $duplicates = false): Multimap {}
+    public function registerProtoSchema(string $name, string $schema): void {}
     /** @return list<array{address: string, cache: string, idle: int, checked_out: int, max: int}> */
     public function poolStatistics(): array {}
 }
@@ -91,6 +96,41 @@ class WeakCounter
 }
 
 /** Obtained from Client::cache(); it cannot be constructed directly. */
+class Multimap
+{
+    public function getName(): string {}
+    public function supportsDuplicates(): bool {}
+    /** @return list<string> */
+    public function get(string $key): array {}
+    /** @return ?array{values: list<string>, version: int, created: ?int, last_used: ?int, lifespan: ?int, max_idle: ?int} */
+    public function getWithMetadata(string $key): ?array {}
+    public function put(string $key, string $value, int $ttl = 0): void {}
+    public function remove(string $key): bool {}
+    public function removeValue(string $key, string $value): bool {}
+    public function containsKey(string $key): bool {}
+    public function containsValue(string $value): bool {}
+    public function containsEntry(string $key, string $value): bool {}
+    public function size(): int {}
+}
+
+/** Only usable inside the callable given to `Cache::transaction`. */
+class Transaction
+{
+    public function get(string $key): ?string {}
+    public function put(string $key, string $value, int $ttl = 0): void {}
+    public function remove(string $key): void {}
+}
+
+/** @implements \Iterator<string, string> */
+class CacheIterator implements \Iterator
+{
+    public function rewind(): void {}
+    public function valid(): bool {}
+    public function current(): ?string {}
+    public function key(): ?string {}
+    public function next(): void {}
+}
+
 class Cache
 {
     public function getName(): string {}
@@ -120,6 +160,22 @@ class Cache
     public function stats(): array {}
     /** @return array{hits: int, misses: int, stores: int, removes: int, average_read_ms: float, average_store_ms: float, average_remove_ms: float, seconds_since_reset: float} */
     public function clientStatistics(): array {}
+    public function iterate(int $batch = 100): CacheIterator {}
+    /** @param callable(Transaction): mixed $body */
+    public function transaction(callable $body): bool {}
+    /**
+     * @param array<string, scalar|null>|null $params
+     * @return array{hit_count: int, hit_count_exact: bool, rows: list<string|list<scalar|null>>}
+     */
+    public function query(string $ickle, ?array $params = null, ?int $offset = null, ?int $limit = null): array {}
+    /** @param array<string, scalar|null>|null $params */
+    public function executeStatement(string $ickle, ?array $params = null): int {}
+    /** @param callable(string): mixed $callback */
+    public function getStream(string $key, callable $callback, int $batch = 65536): bool {}
+    /** @param iterable<string> $chunks */
+    public function putStream(string $key, iterable $chunks, int $ttl = 0): void {}
+    /** @param array<string, string>|null $params */
+    public function execute(string $task, ?array $params = null): string {}
 }
 
 }
