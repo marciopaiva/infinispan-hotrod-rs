@@ -110,20 +110,20 @@ impl Counters {
         self.define(name, config)
     }
 
-    /// Defines a weak counter, spread over `concurrencyLevel` entries.
+    /// Defines a weak counter, spread over `concurrency` entries.
     /// Returns false if a counter of that name exists.
-    #[php(defaults(initial = 0, concurrency_level = 16, persistent = false))]
+    #[php(defaults(initial = 0, concurrency = 16, persistent = false))]
     pub fn define_weak(
         &self,
         name: String,
         initial: i64,
-        concurrency_level: i64,
+        concurrency: i64,
         persistent: bool,
     ) -> PhpResult<bool> {
-        let concurrency_level = u32::try_from(concurrency_level)
+        let concurrency_level = u32::try_from(concurrency)
             .ok()
             .filter(|level| *level > 0)
-            .ok_or_else(|| invalid("`concurrencyLevel` must be a positive int"))?;
+            .ok_or_else(|| invalid("`concurrency` must be a positive int"))?;
         let config = CounterConfiguration {
             counter_type: CounterType::Weak { concurrency_level },
             initial_value: initial,

@@ -54,7 +54,7 @@ class Admin
 class Counters
 {
     public function defineStrong(string $name, int $initial = 0, ?int $lower = null, ?int $upper = null, bool $persistent = false): bool {}
-    public function defineWeak(string $name, int $initial = 0, int $concurrencyLevel = 16, bool $persistent = false): bool {}
+    public function defineWeak(string $name, int $initial = 0, int $concurrency = 16, bool $persistent = false): bool {}
     public function isDefined(string $name): bool {}
     /** @return list<string> */
     public function names(): array {}

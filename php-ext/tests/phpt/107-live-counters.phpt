@@ -30,7 +30,7 @@ var_dump($b->value());
 $config = $counters->configuration($bounded);
 var_dump($config['weak'], $config['lower'], $config['upper'], $config['concurrency_level'], $config['persistent']);
 
-var_dump($counters->defineWeak($weak, initial: 1, concurrencyLevel: 4));
+var_dump($counters->defineWeak($weak, initial: 1, concurrency: 4));
 $w = $counters->weak($weak);
 $w->increment(); $w->add(10); $w->decrement();
 var_dump($w->value());
