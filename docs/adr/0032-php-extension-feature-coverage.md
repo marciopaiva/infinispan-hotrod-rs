@@ -2,11 +2,11 @@
 
 ## Status
 
-Proposed. The maintainer asked for every feature to be in place before
-the PHP packages are announced. This record lists what is missing, how
-each piece fits PHP's process model, and an order to add them in. Each
-phase widens what PHP sees, so each needs the maintainer's approval
-(CLAUDE.md, section 5).
+Accepted. The maintainer asked for every feature to be in place before
+the PHP packages are announced, and approved phases 1 and 2 as
+recommended below, and announcing once both are released (decision 4).
+Phase 3 needs its own ADR and a new approval. API details that change
+during implementation are recorded in the extension's CHANGELOG.
 
 ## Context
 
