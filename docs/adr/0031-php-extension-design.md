@@ -51,9 +51,11 @@ operations.
 ### 2. Connection lifetime
 
 **Recommended:** clients persist across requests within a worker,
-keyed by a hash of the full configuration (servers, TLS, credentials,
-limits), the way `phpredis` persistent connections do. The key is a
-digest, so credentials are never kept as a readable key or logged. A
+keyed by the full configuration (servers, TLS, credentials, limits),
+the way `phpredis` persistent connections do. The process must keep the
+credentials anyway, to reconnect after a fork, so the key holds them;
+it has no `Debug` and is never logged. Keying by a hash instead would
+save nothing and risk two configurations sharing a client. A
 worker opens connections lazily and uses one at a time, so the
 cluster sees about one connection per worker per node, however large
 the pool limit is. The number of distinct persistent clients per
@@ -174,9 +176,10 @@ in about 250 lines with `ext-php-rs` 0.17.1 and PHP 8.3 (NTS), using
 
 It also found three things the real extension must handle:
 
-* A wrong password arrives as `Error::Server` with status `0x85` (a
-  server security error), so the spike reported it as
-  `ServerException`. The mapping must turn that status into
+* A wrong password arrives as `Error::Server` with status `0x85`, the
+  generic server error, whose message names
+  `java.lang.SecurityException`. The spike reported it as
+  `ServerException`; the mapping must recognize that message and throw
   `AuthenticationException`.
 * Once `php-ext` depends on `ext-php-rs`, `cargo clippy --all-targets`
   and `cargo test --workspace` need PHP development headers and `clang`.
