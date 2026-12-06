@@ -125,6 +125,14 @@ $products->statistics();      // hits, misses, invalidations
   process. If that cannot be made reliable from the extension alone,
   `hotrod-protocol` would need a way to drain pending invalidations,
   which would also come back for approval.
+* Result: the extension yields to the runtime a few times before each
+  near cache call, which polls the I/O driver and lets the invalidation
+  task run. The live test (`php-ext/tests/phpt/113-live-near-cache.phpt`)
+  changes and removes a value from a forked process while the parent
+  makes no call, and the parent's next read sees the change. Run once
+  with the yields removed, the same test failed: the parent kept
+  serving the old value, even after a removal and two idle seconds. No
+  `hotrod-protocol` change was needed.
 * Each near cache costs one more connection per PHP process, and up to
   `size` values of memory per process. A pool of 50 FPM workers
   with two near caches opens 100 listener connections.
