@@ -38,6 +38,10 @@
 //! they all read. `pool.rs`'s own `Mutex` already followed this rule;
 //! this PR's review caught that `ClientInner`'s locks had not.
 
+mod builder;
+
+pub use builder::ClientBuilder;
+
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;

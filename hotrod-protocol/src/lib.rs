@@ -69,7 +69,7 @@ mod varint;
 mod wire;
 
 pub use admin::{AdminFlag, Administration, CacheConfig};
-pub use client::HotRodClient;
+pub use client::{ClientBuilder, HotRodClient};
 pub use connection::{HotRodConnection, VersionedResult, VersionedValue, DEFAULT_TIMEOUT};
 pub use counter::{
     CounterConfiguration, CounterManager, CounterType, Storage, StrongCounter, WeakCounter,
@@ -240,6 +240,7 @@ mod debug_coverage {
         assert_debug::<CacheEventInterests>();
         assert_debug::<CacheIterator>();
         assert_debug::<CacheListener>();
+        assert_debug::<ClientBuilder>();
         assert_debug::<ClientStatistics>();
         assert_debug::<CounterConfiguration>();
         assert_debug::<CounterEvent>();
