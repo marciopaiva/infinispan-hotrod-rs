@@ -244,7 +244,10 @@ workers: queue consumers, daemons, Octane or RoadRunner. `next` blocks
 the process for up to `timeout` seconds; under Swoole that blocks the
 whole worker, so keep it short there. An event has `type` (`created`,
 `modified`, `removed` or `expired`), `key`, `version` (null for
-`removed` and `expired`) and `retried`. `existing: true` first reports
+`removed` and `expired`) and `retried`. Two more types can appear:
+`custom`, which only a server-side converter produces, and `unknown`,
+for an event kind newer than the extension. Ignore both unless you set
+those up. `existing: true` first reports
 every entry already in the cache as `created`. When the connection
 fails, `next` throws `ConnectionException`; listen again then, knowing
 the events in between are lost.

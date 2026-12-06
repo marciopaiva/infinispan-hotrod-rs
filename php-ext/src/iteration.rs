@@ -24,6 +24,14 @@ pub struct CacheIterator {
     pub(crate) current: Option<(Vec<u8>, Vec<u8>)>,
 }
 
+impl Drop for CacheIterator {
+    fn drop(&mut self) {
+        if let Some(cursor) = self.cursor.take() {
+            process::release(self.opened_in, cursor);
+        }
+    }
+}
+
 impl CacheIterator {
     fn advance(&mut self) -> PhpResult<()> {
         self.current = None;
@@ -42,7 +50,9 @@ impl CacheIterator {
 impl CacheIterator {
     /// Starts a new pass from the first entry.
     pub fn rewind(&mut self) -> PhpResult<()> {
-        self.cursor = None;
+        if let Some(cursor) = self.cursor.take() {
+            process::release(self.opened_in, cursor);
+        }
         let (cache, batch) = (self.cache.clone(), self.batch);
         let cursor = process::run(&self.settings, async move |client| {
             client

@@ -26,13 +26,8 @@ enum Step<E> {
 /// `timeout` in seconds as a `Duration`; 0 only checks for an event that
 /// already arrived.
 fn wait(timeout: f64) -> PhpResult<Duration> {
-    if timeout.is_finite() && timeout >= 0.0 {
-        Ok(Duration::from_secs_f64(timeout))
-    } else {
-        Err(invalid(
-            "`timeout` must be 0 or a positive number of seconds",
-        ))
-    }
+    Duration::try_from_secs_f64(timeout)
+        .map_err(|_| invalid("`timeout` must be 0 or a positive number of seconds"))
 }
 
 fn closed(message: &str) -> PhpException {
@@ -76,6 +71,14 @@ pub(crate) fn interests(events: Option<Vec<String>>) -> Result<CacheEventInteres
 pub struct Listener {
     pub(crate) opened_in: u32,
     pub(crate) feed: Option<CacheListener>,
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        if let Some(feed) = self.feed.take() {
+            process::release(self.opened_in, feed);
+        }
+    }
 }
 
 fn cache_event(event: CacheEvent) -> PhpResult<ZBox<ZendHashTable>> {
@@ -134,7 +137,11 @@ impl Listener {
                 Err(closed("the server closed the listener's connection"))
             }
             Err(err) => {
-                self.feed = None;
+                // In another process the feed is the parent's: keep it, and
+                // let `Drop` leak it, rather than unregister its socket.
+                if self.opened_in == process::pid() {
+                    self.feed = None;
+                }
                 Err(err)
             }
         }
@@ -155,6 +162,14 @@ impl Listener {
 pub struct CounterListener {
     pub(crate) opened_in: u32,
     pub(crate) feed: Option<Feed>,
+}
+
+impl Drop for CounterListener {
+    fn drop(&mut self) {
+        if let Some(feed) = self.feed.take() {
+            process::release(self.opened_in, feed);
+        }
+    }
 }
 
 fn state(state: CounterState) -> &'static str {
@@ -203,7 +218,11 @@ impl CounterListener {
                 Err(closed("the server closed the listener's connection"))
             }
             Err(err) => {
-                self.feed = None;
+                // In another process the feed is the parent's: keep it, and
+                // let `Drop` leak it, rather than unregister its socket.
+                if self.opened_in == process::pid() {
+                    self.feed = None;
+                }
                 Err(err)
             }
         }
@@ -221,6 +240,14 @@ impl CounterListener {
 #[cfg(test)]
 mod tests {
     use super::interests;
+
+    #[test]
+    fn wait_accepts_zero_and_rejects_negative_and_huge_timeouts() {
+        assert!(std::time::Duration::try_from_secs_f64(0.0).is_ok());
+        assert!(std::time::Duration::try_from_secs_f64(-1.0).is_err());
+        assert!(std::time::Duration::try_from_secs_f64(1e20).is_err());
+        assert!(std::time::Duration::try_from_secs_f64(f64::NAN).is_err());
+    }
 
     #[test]
     fn interests_default_to_every_event() {
