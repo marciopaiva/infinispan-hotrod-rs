@@ -26,13 +26,46 @@ jobs:
       - name: Unit tests
         run: cargo test --workspace
 
+  # Builds the library with the oldest Rust its rust-version promises.
+  # The fallback resolver picks dependency versions that support it, the
+  # same choice Cargo makes for a user on that toolchain.
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.88
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Resolve dependencies for the MSRV
+        run: cargo generate-lockfile
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+
+      - name: Check the library builds
+        run: cargo check -p hotrod-protocol --all-features --lib
+
+  # Compares the public API with the latest release on crates.io and
+  # fails on a change that docs/adr/0027-api-stability-policy.md calls
+  # breaking, unless the version in Cargo.toml says the release may break.
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          package: hotrod-protocol
+
   live-test:
     needs: test
     runs-on: ubuntu-latest
     # The single-node suite runs against every supported server series
-    # (docs/adr/0028-supported-server-versions.md), the oldest first. The cluster, TLS and multi-cluster jobs below stay
-    # on one version: they test this client's own behavior, which the
-    # server release does not change.
+    # (docs/adr/0028-supported-server-versions.md), the oldest first. The
+    # cluster, TLS and multi-cluster jobs below stay on one version: they
+    # test this client's own behavior, which the server release does not
+    # change.
     strategy:
       fail-fast: false
       matrix:

@@ -12,6 +12,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
   PEM certificates and keys are now parsed with the `rustls-pki-types`
   API that `rustls` already re-exports, so no dependency is added in its
   place. Error messages for invalid TLS material are unchanged.
+- Declare `rust-version = "1.88"`, the minimum the crate has needed since
+  0.8.2 moved to `sha2` 0.11. CI now builds the library with that
+  toolchain, and checks every change for public API breaks with
+  `cargo-semver-checks` (`docs/adr/0029-msrv-and-semver-checks.md`).
 
 ## [0.8.3] - 2026-12-06
 

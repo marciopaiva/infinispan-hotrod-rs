@@ -54,7 +54,8 @@ tokio = { version = "1", features = ["full"] }
 ```
 
 `hotrod-protocol` needs an async runtime: every connect and operation
-is async on [Tokio](https://tokio.rs). Built for Rust edition 2021. TLS,
+is async on [Tokio](https://tokio.rs). Built for Rust edition 2021, and
+needs Rust 1.88 or newer. TLS,
 when used, goes through [`rustls`](https://github.com/rustls/rustls),
 never OpenSSL, so there is no system TLS library to install.
 
