@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to the `infinispan` PHP extension are documented
+here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and versioning
+follows [Semantic Versioning](https://semver.org/). Releases are
+published as prebuilt binaries in
+[marciopaiva/infinispan-php](https://github.com/marciopaiva/infinispan-php).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-06
+
+### Added
+
+- `Cache::getWithVersion`, `Cache::replaceWithVersion` and
+  `Cache::removeWithVersion`, for compare-and-swap. `getWithVersion`
+  also reports the seconds left before the value expires, so a
+  read-modify-write can keep its expiry. These let a Laravel driver do
+  atomic increments and release a lock only while it still owns it.
+
+## [0.1.0] - 2026-12-06
+
+### Added
+
+- First release: `Infinispan\Client` and `Infinispan\Cache` with `get`,
+  `put`, `putIfAbsent`, `replace`, `remove`, `containsKey`,
+  `getMultiple`, `putMultiple` and `clear`, typed exceptions, and
+  persistent connections per process (ADR 0031). Prebuilt binaries for
+  PHP 8.2 to 8.5 on Linux x86_64 and arm64, glibc and musl.
