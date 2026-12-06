@@ -1,0 +1,168 @@
+//! The Tokio runtime and the persistent clients one PHP process keeps
+//! between requests (ADR 0031, decisions 1 and 2).
+//!
+//! The runtime is created lazily on the first Infinispan call, never in
+//! `MINIT`: PHP-FPM loads extensions in its master process and forks the
+//! workers afterwards, and threads do not survive a fork. Even a
+//! current-thread runtime owns threads, since name resolution runs on its
+//! blocking pool. So when a call sees a different process ID than the
+//! runtime was built in (a CLI script that used `pcntl_fork`), the
+//! inherited runtime and clients are leaked, never dropped: dropping them
+//! would wait on threads that do not exist in the child.
+
+use std::sync::Mutex;
+
+use ext_php_rs::exception::PhpResult;
+use hotrod_protocol::HotRodClient;
+
+use crate::errors::{to_php, ConnectionException};
+use crate::settings::Settings;
+
+/// How many distinct persistent clients a process keeps. A worker that
+/// sees more distinct settings than this drops the least recently used.
+pub(crate) const MAX_CLIENTS: usize = 8;
+
+struct Process {
+    pid: u32,
+    runtime: tokio::runtime::Runtime,
+    clients: Lru<Settings, HotRodClient>,
+    connects: u64,
+}
+
+static PROCESS: Mutex<Option<Process>> = Mutex::new(None);
+
+/// Runs `op` with the persistent client for `settings`, on this process's
+/// runtime, building either first if needed.
+pub(crate) fn run<T>(
+    settings: &Settings,
+    op: impl AsyncFnOnce(HotRodClient) -> hotrod_protocol::Result<T>,
+) -> PhpResult<T> {
+    let mut guard = PROCESS.lock().unwrap_or_else(|p| p.into_inner());
+    let pid = std::process::id();
+    if guard.as_ref().is_some_and(|process| process.pid != pid) {
+        std::mem::forget(guard.take());
+    }
+    let process = match guard.as_mut() {
+        Some(process) => process,
+        None => {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|err| {
+                    ext_php_rs::exception::PhpException::from_class::<ConnectionException>(format!(
+                        "cannot start the Infinispan runtime: {err}"
+                    ))
+                })?;
+            guard.insert(Process {
+                pid,
+                runtime,
+                clients: Lru::new(MAX_CLIENTS),
+                connects: 0,
+            })
+        }
+    };
+
+    let client = match process.clients.get(settings) {
+        Some(client) => client.clone(),
+        None => {
+            let client = process
+                .runtime
+                .block_on(settings.connect())
+                .map_err(to_php)?;
+            process.connects += 1;
+            process.clients.insert(settings.clone(), client.clone());
+            client
+        }
+    };
+    process.runtime.block_on(op(client)).map_err(to_php)
+}
+
+/// What this process holds, for `infinispan_process_info()`.
+pub(crate) struct Info {
+    pub(crate) pid: u32,
+    pub(crate) runtime_pid: Option<u32>,
+    pub(crate) clients: usize,
+    pub(crate) connects: u64,
+}
+
+pub(crate) fn info() -> Info {
+    let guard = PROCESS.lock().unwrap_or_else(|p| p.into_inner());
+    let pid = std::process::id();
+    match guard.as_ref().filter(|process| process.pid == pid) {
+        Some(process) => Info {
+            pid,
+            runtime_pid: Some(process.pid),
+            clients: process.clients.len(),
+            connects: process.connects,
+        },
+        None => Info {
+            pid,
+            runtime_pid: None,
+            clients: 0,
+            connects: 0,
+        },
+    }
+}
+
+/// A small least-recently-used map. Linear scans are fine at
+/// `MAX_CLIENTS` entries, and keep this free of another dependency.
+struct Lru<K, V> {
+    capacity: usize,
+    /// Most recently used last.
+    entries: Vec<(K, V)>,
+}
+
+impl<K: PartialEq, V> Lru<K, V> {
+    fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            entries: Vec::new(),
+        }
+    }
+
+    fn get(&mut self, key: &K) -> Option<&V> {
+        let index = self.entries.iter().position(|(k, _)| k == key)?;
+        let entry = self.entries.remove(index);
+        self.entries.push(entry);
+        self.entries.last().map(|(_, v)| v)
+    }
+
+    fn insert(&mut self, key: K, value: V) {
+        self.entries.retain(|(k, _)| *k != key);
+        if self.entries.len() >= self.capacity {
+            self.entries.remove(0);
+        }
+        self.entries.push((key, value));
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Lru;
+
+    #[test]
+    fn evicts_the_least_recently_used() {
+        let mut lru = Lru::new(2);
+        lru.insert("a", 1);
+        lru.insert("b", 2);
+        assert_eq!(lru.get(&"a"), Some(&1)); // "b" is now the oldest
+        lru.insert("c", 3);
+        assert_eq!(lru.get(&"b"), None);
+        assert_eq!(lru.get(&"a"), Some(&1));
+        assert_eq!(lru.get(&"c"), Some(&3));
+        assert_eq!(lru.len(), 2);
+    }
+
+    #[test]
+    fn reinserting_a_key_replaces_it() {
+        let mut lru = Lru::new(2);
+        lru.insert("a", 1);
+        lru.insert("a", 2);
+        assert_eq!(lru.len(), 1);
+        assert_eq!(lru.get(&"a"), Some(&2));
+    }
+}
