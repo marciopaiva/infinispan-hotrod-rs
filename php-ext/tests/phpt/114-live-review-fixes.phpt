@@ -42,6 +42,13 @@ $seen = 0;
 for (; $iterator->valid(); $iterator->next()) { $seen++; }
 echo "parent still iterates: ", $seen >= 5 ? 'yes' : "no ($seen)", "\n";
 $listener->close();
+
+// Closing while an event is still unread on the listener's connection.
+$pending = $cache->listen();
+$cache->put('pending', 'x');
+usleep(300000);
+$pending->close();
+echo "closed with an event pending\n";
 $client->admin()->removeCache($name);
 ?>
 --EXPECT--
@@ -57,3 +64,4 @@ ValueError
 ValueError
 parent still hears: created after-fork
 parent still iterates: yes
+closed with an event pending

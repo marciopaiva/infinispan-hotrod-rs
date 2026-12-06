@@ -28,7 +28,7 @@ use tokio::sync::watch;
 
 use crate::connection::{with_timeout, HotRodConnection, DEFAULT_TOPOLOGY_ID};
 use crate::error::{Error, Result};
-use crate::header::{write_and_read_header, OpCode, RESPONSE_MAGIC};
+use crate::header::{finish_response_header, write_request, OpCode, RESPONSE_MAGIC};
 use crate::status::Status;
 use crate::tls::Transport;
 use crate::topology::ClientIntelligence;
@@ -222,7 +222,7 @@ impl CounterListener {
 
         let timeout = self.timeout;
         with_timeout(timeout, async {
-            write_and_read_header(
+            write_request(
                 &mut self.stream,
                 0,
                 &self.cache_name,
@@ -233,7 +233,36 @@ impl CounterListener {
                 crate::header::RequestMediaType::None,
             )
             .await?;
-            Ok(())
+            // As in `CacheListener::close`: drop the events that arrive
+            // ahead of the reply.
+            loop {
+                let magic = self.stream.read_u8().await?;
+                if magic != RESPONSE_MAGIC {
+                    return Err(Error::InvalidMagic(magic));
+                }
+                let message_id = read_vlong(&mut self.stream).await?;
+                let opcode = self.stream.read_u8().await?;
+                if opcode == COUNTER_EVENT {
+                    read_counter_event_after_opcode(
+                        &mut self.stream,
+                        opcode,
+                        &self.counter_name,
+                        &self.listener_id,
+                    )
+                    .await?;
+                    continue;
+                }
+                finish_response_header(
+                    &mut self.stream,
+                    0,
+                    message_id,
+                    opcode,
+                    OpCode::CounterRemoveListener,
+                    ClientIntelligence::Basic,
+                )
+                .await?;
+                return Ok(());
+            }
         })
         .await
     }
@@ -256,6 +285,17 @@ async fn read_counter_event_after_magic<R: AsyncRead + Unpin>(
     }
     let _message_id = read_vlong(stream).await?;
     let opcode = stream.read_u8().await?;
+    read_counter_event_after_opcode(stream, opcode, expected_counter_name, expected_listener_id)
+        .await
+}
+
+/// The rest of a counter event frame after its opcode.
+async fn read_counter_event_after_opcode<R: AsyncRead + Unpin>(
+    stream: &mut R,
+    opcode: u8,
+    expected_counter_name: &str,
+    expected_listener_id: &[u8],
+) -> Result<CounterEvent> {
     let status = Status(stream.read_u8().await?);
     let _topology_marker = stream.read_u8().await?; // always 0 for events
 
@@ -742,6 +782,52 @@ mod tests {
 
         listener.close().await.expect("close");
 
+        server.await.unwrap();
+    }
+
+    /// The counter equivalent of the cache listener's test: events sent
+    /// ahead of the removal's reply are skipped, not taken for it.
+    #[tokio::test]
+    async fn close_reads_past_events_that_arrive_ahead_of_the_reply() {
+        let tcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp_listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = tcp_listener.accept().await.unwrap();
+            let (id, _name, listener_id) = read_counter_listener_id(&mut stream).await;
+            stream
+                .write_all(&response_header(id, 0x5B, 0x00))
+                .await
+                .unwrap();
+
+            let (id, opcode) = read_request_opcode(&mut stream).await;
+            assert_eq!(opcode, 0x5C, "expected a CounterRemoveListener request");
+            let _name = read_string(&mut stream).await.unwrap();
+            let _removed = read_array(&mut stream).await.unwrap();
+            let event = counter_event_frame(0, "my-counter", &listener_id, 1, 0x00, 2, 0x00);
+            stream.write_all(&event).await.unwrap();
+            stream
+                .write_all(&response_header(id, 0x5D, 0x00))
+                .await
+                .unwrap();
+        });
+
+        let conn = HotRodConnection::connect(addr, "org.infinispan.COUNTER")
+            .await
+            .unwrap();
+        let listener = CounterListener::register(
+            conn,
+            "my-counter",
+            b"org.infinispan.COUNTER",
+            Duration::from_secs(5),
+            watch::channel(0).1,
+        )
+        .await
+        .expect("register");
+
+        listener
+            .close()
+            .await
+            .expect("close should skip the pending event");
         server.await.unwrap();
     }
 }

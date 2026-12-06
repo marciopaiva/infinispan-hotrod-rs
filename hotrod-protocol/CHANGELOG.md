@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `CacheListener::close` and `CounterListener::close` failed with
+  `UnexpectedOpcode` when an event arrived ahead of the server's reply
+  to the removal, which happens whenever events are still unread. They
+  now read past such events to the reply.
+
 ## [0.9.0] - 2026-12-06
 
 ### Added
