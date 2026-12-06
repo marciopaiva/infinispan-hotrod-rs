@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Debug` for every public type that lacked it, `RemoteCache` and
+  `HotRodClient` among them, so they fit in a caller's own
+  `#[derive(Debug)]` struct. The output names the cache, counter or query
+  and leaves out anything sensitive: `TlsConfig` prints no certificate or
+  key bytes, and `Query` prints parameter names but not their values.
+
 ## [0.8.2] - 2026-12-05
 
 ### Changed

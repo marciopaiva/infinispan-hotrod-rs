@@ -126,6 +126,12 @@ pub struct CounterManager<'a> {
     client: &'a HotRodClient,
 }
 
+impl std::fmt::Debug for CounterManager<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CounterManager").finish_non_exhaustive()
+    }
+}
+
 impl HotRodClient {
     /// Returns a handle for distributed counters
     /// (`docs/adr/0015-distributed-counters.md`).
@@ -199,6 +205,14 @@ impl<'a> CounterManager<'a> {
 pub struct StrongCounter {
     cache: RemoteCache,
     name: String,
+}
+
+impl std::fmt::Debug for StrongCounter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StrongCounter")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 impl StrongCounter {
@@ -296,6 +310,14 @@ impl StrongCounter {
 pub struct WeakCounter {
     cache: RemoteCache,
     name: String,
+}
+
+impl std::fmt::Debug for WeakCounter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WeakCounter")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 impl WeakCounter {

@@ -59,6 +59,14 @@ pub struct Administration<'a> {
     flags: Vec<AdminFlag>,
 }
 
+impl std::fmt::Debug for Administration<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Administration")
+            .field("flags", &self.flags)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a> Administration<'a> {
     pub(crate) fn new(client: &'a HotRodClient) -> Self {
         Self {

@@ -302,6 +302,16 @@ pub(crate) struct ClusterOverride {
 #[derive(Clone)]
 pub struct HotRodClient(pub(crate) Arc<ClientInner>);
 
+impl std::fmt::Debug for HotRodClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HotRodClient")
+            .field("active_cluster", &self.active_cluster_name())
+            .field("timeout", &self.timeout())
+            .field("max_retries", &self.max_retries())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Guards a slot `ConnectionPool::checkout` already popped as
 /// `Checkout::NeedsNew` while this client opens and authenticates a real
 /// connection for it. Returns the slot as empty on drop unless `fulfill`

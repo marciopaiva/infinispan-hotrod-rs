@@ -55,6 +55,14 @@ pub struct TypedCache<MK: Marshaller, MV: Marshaller> {
     value_marshaller: Arc<MV>,
 }
 
+impl<MK: Marshaller, MV: Marshaller> std::fmt::Debug for TypedCache<MK, MV> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypedCache")
+            .field("cache", &self.cache)
+            .finish_non_exhaustive()
+    }
+}
+
 // Not `#[derive(Clone)]`: that adds a `Clone` bound on every generic
 // parameter of the struct regardless of how it is actually stored, so
 // a derived impl would require `MK: Clone`/`MV: Clone` even though the
@@ -308,6 +316,14 @@ pub struct TypedQuery<'a, MV: Marshaller> {
     value_marshaller: Arc<MV>,
 }
 
+impl<MV: Marshaller> std::fmt::Debug for TypedQuery<'_, MV> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypedQuery")
+            .field("query", &self.query)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a, MV: Marshaller> TypedQuery<'a, MV> {
     /// Same as `Query::param`: named parameters are not marshalled,
     /// they are already `QueryValue`.
@@ -371,6 +387,14 @@ impl<'a, MV: Marshaller> TypedQuery<'a, MV> {
 pub struct TypedQueryStream<'a, MV: Marshaller> {
     stream: QueryStream<'a>,
     value_marshaller: Arc<MV>,
+}
+
+impl<MV: Marshaller> std::fmt::Debug for TypedQueryStream<'_, MV> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypedQueryStream")
+            .field("stream", &self.stream)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a, MV: Marshaller> TypedQueryStream<'a, MV> {

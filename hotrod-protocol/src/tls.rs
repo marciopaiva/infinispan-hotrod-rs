@@ -52,6 +52,24 @@ pub struct TlsConfig {
     pub client_identity: Option<(Vec<u8>, Vec<u8>)>,
 }
 
+/// Shows which TLS material is configured without printing any of it:
+/// `client_identity` carries a private key, which must never reach a log.
+impl std::fmt::Debug for TlsConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TlsConfig")
+            .field("server_name", &self.server_name)
+            .field(
+                "ca_certificate",
+                &self.ca_certificate.as_ref().map(|_| "<PEM>"),
+            )
+            .field(
+                "client_identity",
+                &self.client_identity.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
+}
+
 /// Either half of a plain or TLS-wrapped connection, so the rest of
 /// `connection.rs` can read and write through `BufStream<Transport>`
 /// without knowing which one it has. `Tls` is boxed: `TlsStream` carries a
@@ -284,6 +302,24 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+
+    #[test]
+    fn debug_never_prints_tls_material() {
+        let config = TlsConfig {
+            server_name: "infinispan.example".to_owned(),
+            ca_certificate: Some(b"CA-CERTIFICATE-BYTES".to_vec()),
+            client_identity: Some((b"CLIENT-CHAIN".to_vec(), b"PRIVATE-KEY-BYTES".to_vec())),
+        };
+
+        let printed = format!("{config:?}");
+        assert!(printed.contains("infinispan.example"));
+        assert!(printed.contains("<redacted>"));
+        for secret in ["PRIVATE-KEY-BYTES", "CLIENT-CHAIN", "CA-CERTIFICATE-BYTES"] {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+        // The same bytes as a Vec<u8> Debug would print them.
+        assert!(!printed.contains("80, 82, 73"), "{printed}");
+    }
 
     /// A self-signed CA, and the parameters/key needed to sign further
     /// certificates with it via `Issuer::from_params`.
