@@ -1,12 +1,21 @@
 [package]
-name = "php-ext"
+# The PHP module takes its name from the package: `extension=infinispan`.
+name = "infinispan"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
 description = "PHP extension bridging hotrod-protocol into PHP userland"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/marciopaiva/infinispan-hotrod-rs"
+# Shipped as a PHP extension (ADR 0031), not as a crate.
+publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
+# Pre-1.0 and has broken its API between minor releases: upgraded on
+# purpose, never by a loose requirement (ADR 0031).
+ext-php-rs = "0.17"
 hotrod-protocol = { path = "../hotrod-protocol" }
+tokio = { version = "1", features = ["rt"] }

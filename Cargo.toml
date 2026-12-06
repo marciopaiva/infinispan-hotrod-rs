@@ -5,3 +5,11 @@ members = [
     "php-ext",
     "bench/rust",
 ]
+# php-ext needs the PHP development headers and clang to build. Leaving
+# it out of the default members keeps a plain `cargo build` or `cargo
+# test` free of that requirement; `--workspace` or `-p infinispan`
+# includes it.
+default-members = [
+    "hotrod-protocol",
+    "bench/rust",
+]

@@ -1,4 +1,260 @@
-//! PHP extension bridging `hotrod-protocol` into PHP userland via `ext-php-rs`.
+//! The `infinispan` PHP extension: a synchronous PHP API over
+//! `hotrod-protocol` (ADR 0031).
 //!
-//! The `ext-php-rs` dependency is not added yet. Adding it is a Propose-step
-//! decision per this project's workflow agreement.
+//! PHP sees two classes, `Infinispan\Client` and `Infinispan\Cache`, and a
+//! family of exceptions under `Infinispan\Exception`. Keys and values are
+//! PHP strings, passed as bytes: the extension does no serialization, so
+//! callers choose `serialize`, `igbinary` or JSON themselves.
+
+#![cfg_attr(windows, feature(abi_vectorcall))]
+
+mod errors;
+mod process;
+mod settings;
+
+use ext_php_rs::binary::Binary;
+use ext_php_rs::boxed::ZBox;
+use ext_php_rs::prelude::*;
+use ext_php_rs::types::{ArrayKey, ZendHashTable};
+use hotrod_protocol::Expiration;
+
+use crate::errors::{
+    invalid, AuthenticationException, ConnectionException, InfinispanException, ServerException,
+    TimeoutException,
+};
+use crate::settings::Settings;
+
+/// A connection to an Infinispan cluster.
+///
+/// Within one PHP process, clients built from equal options share one
+/// persistent connection pool, which outlives the request: a PHP-FPM
+/// worker connects once and reuses the connection for every later
+/// request.
+#[php_class]
+#[php(name = "Infinispan\\Client")]
+pub struct Client {
+    settings: Settings,
+}
+
+#[php_impl]
+impl Client {
+    /// Options, all optional:
+    ///
+    /// - `servers`: a `host:port` string or a list of them, default
+    ///   `127.0.0.1:11222`. A host name may resolve to several addresses.
+    /// - `username` and `password`, together, to authenticate.
+    /// - `sasl_mechanism`: `SCRAM-SHA-512` (default), `DIGEST-SHA-256` or
+    ///   `PLAIN`. Use `PLAIN` only with TLS.
+    /// - `tls`: `true`, or an array with `server_name`, `ca_file`, and
+    ///   `cert_file` with `key_file` for a client certificate. Without
+    ///   `ca_file` the system trust store is used.
+    /// - `timeout`: seconds, default 5, for connecting and each operation.
+    /// - `max_retries`: how often a failed operation is retried on
+    ///   another node.
+    ///
+    /// The connection is opened here, so an unreachable server or wrong
+    /// credentials fail at construction. An unknown or mistyped option
+    /// throws `ValueError`.
+    pub fn __construct(options: Option<&ZendHashTable>) -> PhpResult<Self> {
+        let settings = match options {
+            Some(options) => Settings::from_options(options)?,
+            None => Settings::from_options(&ZendHashTable::new())?,
+        };
+        process::run(&settings, async |_| Ok(()))?;
+        Ok(Self { settings })
+    }
+
+    /// A handle for one named cache. The name `""` is the server's
+    /// default cache. No request is sent until an operation is called.
+    pub fn cache(&self, name: String) -> Cache {
+        Cache {
+            settings: self.settings.clone(),
+            name,
+        }
+    }
+}
+
+/// One named cache. Keys and values are PHP strings, passed as bytes.
+#[php_class]
+#[php(name = "Infinispan\\Cache")]
+pub struct Cache {
+    settings: Settings,
+    name: String,
+}
+
+/// A PHP TTL as a Hot Rod lifespan: 0 keeps the cache's own default, and
+/// a negative TTL is rejected.
+fn lifespan(ttl: i64) -> PhpResult<Expiration> {
+    match u64::try_from(ttl) {
+        Ok(0) => Ok(Expiration::Default),
+        Ok(seconds) => Ok(Expiration::Seconds(seconds)),
+        Err(_) => Err(invalid("`ttl` must be 0 or a positive number of seconds")),
+    }
+}
+
+/// The keys of a PHP list, as bytes.
+fn keys(list: &ZendHashTable) -> PhpResult<Vec<Vec<u8>>> {
+    list.values()
+        .map(|value| {
+            value
+                .zend_str()
+                .map(|key| key.as_bytes().to_vec())
+                .ok_or_else(|| invalid("every key must be a string"))
+        })
+        .collect()
+}
+
+impl Cache {
+    fn run<T>(
+        &self,
+        op: impl AsyncFnOnce(hotrod_protocol::RemoteCache) -> hotrod_protocol::Result<T>,
+    ) -> PhpResult<T> {
+        let name = self.name.clone();
+        process::run(&self.settings, async move |client| {
+            op(client.cache(name)).await
+        })
+    }
+}
+
+#[php_impl]
+impl Cache {
+    /// The cache's name, as given to `Client::cache`.
+    pub fn get_name(&self) -> String {
+        self.name.clone()
+    }
+
+    /// The value stored under `key`, or `null` when there is none.
+    pub fn get(&self, key: Binary<u8>) -> PhpResult<Option<Binary<u8>>> {
+        let key: Vec<u8> = key.into();
+        self.run(async move |cache| cache.get(&key).await)
+            .map(|value| value.map(Binary::from))
+    }
+
+    /// Stores `value` under `key`, for `ttl` seconds, or with the cache's
+    /// own default lifespan when `ttl` is 0.
+    #[php(defaults(ttl = 0))]
+    pub fn put(&self, key: Binary<u8>, value: Binary<u8>, ttl: i64) -> PhpResult<()> {
+        let (key, value): (Vec<u8>, Vec<u8>) = (key.into(), value.into());
+        let lifespan = lifespan(ttl)?;
+        self.run(async move |cache| cache.put(&key, &value, lifespan, Expiration::Default).await)
+    }
+
+    /// Stores `value` only if `key` has no value yet. Returns whether it
+    /// was stored, atomically on the server.
+    #[php(defaults(ttl = 0))]
+    pub fn put_if_absent(&self, key: Binary<u8>, value: Binary<u8>, ttl: i64) -> PhpResult<bool> {
+        let (key, value): (Vec<u8>, Vec<u8>) = (key.into(), value.into());
+        let lifespan = lifespan(ttl)?;
+        self.run(async move |cache| {
+            cache
+                .put_if_absent(&key, &value, lifespan, Expiration::Default)
+                .await
+        })
+    }
+
+    /// Stores `value` only if `key` already has a value. Returns whether
+    /// it was stored.
+    #[php(defaults(ttl = 0))]
+    pub fn replace(&self, key: Binary<u8>, value: Binary<u8>, ttl: i64) -> PhpResult<bool> {
+        let (key, value): (Vec<u8>, Vec<u8>) = (key.into(), value.into());
+        let lifespan = lifespan(ttl)?;
+        self.run(async move |cache| {
+            cache
+                .replace(&key, &value, lifespan, Expiration::Default)
+                .await
+        })
+    }
+
+    /// Removes `key`. Returns whether it had a value.
+    pub fn remove(&self, key: Binary<u8>) -> PhpResult<bool> {
+        let key: Vec<u8> = key.into();
+        self.run(async move |cache| cache.remove(&key).await)
+    }
+
+    pub fn contains_key(&self, key: Binary<u8>) -> PhpResult<bool> {
+        let key: Vec<u8> = key.into();
+        self.run(async move |cache| cache.contains_key(&key).await)
+    }
+
+    /// The values of several keys in one request, as an array from each
+    /// requested key to its value, or to `null` when it has none. The
+    /// keys must be valid UTF-8, since they become PHP array keys.
+    pub fn get_multiple(&self, keys: &ZendHashTable) -> PhpResult<ZBox<ZendHashTable>> {
+        let keys = crate::keys(keys)?;
+        let names: Vec<String> = keys
+            .iter()
+            .map(|key| {
+                String::from_utf8(key.clone())
+                    .map_err(|_| invalid("`getMultiple` keys must be valid UTF-8"))
+            })
+            .collect::<PhpResult<_>>()?;
+        let request = keys.clone();
+        let mut found = self.run(async move |cache| cache.get_all(&request).await)?;
+
+        let mut result = ZendHashTable::with_capacity(u32::try_from(keys.len()).unwrap_or(0));
+        for (key, name) in keys.iter().zip(names) {
+            let inserted = match found.remove(key) {
+                Some(value) => result.insert(ArrayKey::from(name), Binary::from(value)),
+                None => result.insert(ArrayKey::from(name), ()),
+            };
+            inserted.map_err(|err| invalid(format!("cannot build the result array: {err}")))?;
+        }
+        Ok(result)
+    }
+
+    /// Stores every value of `values`, an array from key to value, in one
+    /// request.
+    #[php(defaults(ttl = 0))]
+    pub fn put_multiple(&self, values: &ZendHashTable, ttl: i64) -> PhpResult<()> {
+        let lifespan = lifespan(ttl)?;
+        let entries: Vec<(Vec<u8>, Vec<u8>)> = values
+            .iter()
+            .map(|(key, value)| {
+                let value = value
+                    .zend_str()
+                    .map(|value| value.as_bytes().to_vec())
+                    .ok_or_else(|| invalid("every value must be a string"))?;
+                Ok((key.to_string().into_bytes(), value))
+            })
+            .collect::<PhpResult<_>>()?;
+        self.run(async move |cache| cache.put_all(entries, lifespan, Expiration::Default).await)
+    }
+
+    /// Removes every entry of the cache, for every client.
+    pub fn clear(&self) -> PhpResult<()> {
+        self.run(async move |cache| cache.clear().await)
+    }
+}
+
+/// What this process holds: its process ID, the process its runtime was
+/// built in (`null` before the first call), how many persistent clients
+/// it keeps and how many times it connected. Meant for diagnostics, and
+/// for checking that a PHP-FPM worker connects once, not per request.
+#[php_function]
+pub fn infinispan_process_info() -> PhpResult<ZBox<ZendHashTable>> {
+    let info = process::info();
+    let mut result = ZendHashTable::new();
+    let mut fill = || -> ext_php_rs::error::Result<()> {
+        result.insert("pid", i64::from(info.pid))?;
+        result.insert("runtime_pid", info.runtime_pid.map(i64::from))?;
+        result.insert("clients", info.clients as i64)?;
+        result.insert("connects", info.connects as i64)?;
+        result.insert("max_clients", process::MAX_CLIENTS as i64)?;
+        Ok(())
+    };
+    fill().map_err(|err| invalid(format!("cannot build the result array: {err}")))?;
+    Ok(result)
+}
+
+#[php_module]
+pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
+    module
+        .class::<InfinispanException>()
+        .class::<ConnectionException>()
+        .class::<TimeoutException>()
+        .class::<AuthenticationException>()
+        .class::<ServerException>()
+        .class::<Client>()
+        .class::<Cache>()
+        .function(wrap_function!(infinispan_process_info))
+}
