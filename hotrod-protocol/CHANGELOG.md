@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Documentation
+
+- Supported servers are Infinispan 15.0 and newer, now tested in CI
+  against 15.0, 15.1, 15.2, 16.0 and 16.3. Streaming needs 15.1, and
+  `Administration::assign_alias` works against 15.1 only, since 15.2 and
+  newer reject the request the Java client itself sends
+  (`docs/adr/0028-supported-server-versions.md`).
+
 ## [0.8.2] - 2026-12-05
 
 ### Changed
