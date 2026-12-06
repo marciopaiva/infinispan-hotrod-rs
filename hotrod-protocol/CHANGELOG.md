@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-06
+
 ### Added
 
 - `Debug` for every public type that lacked it, `RemoteCache` and
