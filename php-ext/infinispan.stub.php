@@ -40,6 +40,10 @@ class Cache
     public function replace(string $key, string $value, int $ttl = 0): bool {}
     public function remove(string $key): bool {}
     public function containsKey(string $key): bool {}
+    /** @return array{value: string, version: int, ttl: int}|null */
+    public function getWithVersion(string $key): ?array {}
+    public function replaceWithVersion(string $key, string $value, int $version, int $ttl = 0): bool {}
+    public function removeWithVersion(string $key, int $version): bool {}
     /**
      * @param list<string> $keys
      * @return array<string, ?string>

@@ -7,7 +7,7 @@ repository, with [`ext-php-rs`](https://github.com/davidcole1340/ext-php-rs).
 The design is recorded in
 [ADR 0031](../docs/adr/0031-php-extension-design.md).
 
-**Status: 0.1, pre-release.** The API is small on purpose and may still
+**Status: 0.2, pre-release.** The API is small on purpose and may still
 change. There are no prebuilt binaries yet.
 
 ## What it does
@@ -77,12 +77,19 @@ An unknown or mistyped option throws `ValueError`.
 | `replace(string $key, string $value, int $ttl = 0)` | `bool`, whether it was stored |
 | `remove(string $key)` | `bool`, whether there was a value |
 | `containsKey(string $key)` | `bool` |
+| `getWithVersion(string $key)` | `?array`: `value`, `version`, and `ttl`, the seconds left before it expires (0 for none) |
+| `replaceWithVersion(string $key, string $value, int $version, int $ttl = 0)` | `bool`, false if the value changed since that version |
+| `removeWithVersion(string $key, int $version)` | `bool`, false if the value changed since that version |
 | `getMultiple(array $keys)` | `array`, every requested key to its value or `null` |
 | `putMultiple(array $values, int $ttl = 0)` | `void` |
 | `clear()` | `void`, empties the whole cache |
 | `getName()` | `string` |
 
-A `$ttl` of 0 uses the cache's own default lifespan. Keys given to
+A `$ttl` of 0 uses the cache's own default lifespan. The versioned
+methods are for compare-and-swap: read with `getWithVersion`, then write
+with `replaceWithVersion` and retry if it returns false. Passing the
+`ttl` it returned keeps the value's current expiry, since every write
+sets a new one. Keys given to
 `getMultiple` and `putMultiple` must be valid UTF-8, since they are PHP
 array keys.
 
@@ -96,7 +103,18 @@ Every failure throws a subclass of `Infinispan\Exception`:
 (its runtime, persistent clients and connection count), for
 diagnostics.
 
-## Not in 0.1
+## Install with PIE
+
+```sh
+pie install marciopaiva/infinispan-php
+```
+
+PIE 1.6.0 or newer installs a prebuilt binary for PHP 8.2 to 8.5 on Linux
+(x86_64 and arm64, glibc 2.36+ or musl). The package and its release
+workflow live in
+[marciopaiva/infinispan-php](https://github.com/marciopaiva/infinispan-php).
+
+## Not in this version
 
 Listeners, remote query, streaming, transactions, counters, multimap,
 near caching and administration. A PSR-16, Symfony and Laravel
