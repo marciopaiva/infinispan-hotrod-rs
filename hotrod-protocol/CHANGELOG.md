@@ -6,6 +6,17 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `CacheListener::next_timeout` and `CounterListener::next_timeout`,
+  which give up after a wait without poisoning the listener. Wrapping
+  `next` in `tokio::time::timeout` can cancel it partway through a
+  frame, which poisons the listener and loses the event; the new
+  methods bound only the wait for a frame to start.
+- `NearCachedCache::is_alive`, so a caller that keeps a near cache for
+  a long time can see that its invalidation listener stopped and build
+  a new one.
+
 ## [0.8.5] - 2026-12-06
 
 ### Fixed

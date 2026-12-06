@@ -159,21 +159,48 @@ impl CounterListener {
     /// `CacheListener::next` is not: waiting for the next event is
     /// this listener's normal state, not a hung request.
     pub async fn next(&mut self) -> Option<Result<CounterEvent>> {
+        let magic = match self.frame_start().await {
+            Ok(magic) => magic,
+            Err(early) => return early,
+        };
+        Some(self.frame_rest(magic).await)
+    }
+
+    /// `next`, but gives up after `wait` if no event has started to
+    /// arrive: `Some(Ok(None))` then, and the listener stays usable.
+    /// The counter equivalent of `CacheListener::next_timeout`, and safe
+    /// to poll with a short `wait` for the same reason.
+    pub async fn next_timeout(&mut self, wait: Duration) -> Option<Result<Option<CounterEvent>>> {
+        let magic = match tokio::time::timeout(wait, self.frame_start()).await {
+            Err(_) => return Some(Ok(None)),
+            Ok(Ok(magic)) => magic,
+            Ok(Err(early)) => return early.map(|result| result.map(Some)),
+        };
+        Some(self.frame_rest(magic).await.map(Some))
+    }
+
+    /// Waits for the first byte of the next frame, cancel-safely; see
+    /// `CacheListener::frame_start`.
+    async fn frame_start(&mut self) -> std::result::Result<u8, Option<Result<CounterEvent>>> {
         if self.poisoned {
-            return Some(Err(Error::PoisonedConnection));
+            return Err(Some(Err(Error::PoisonedConnection)));
         }
-        let magic = tokio::select! {
+        tokio::select! {
             biased;
             Ok(()) = self.generation_rx.changed() => {
                 self.poisoned = true;
-                return Some(Err(Error::ListenerClusterSwitched));
+                Err(Some(Err(Error::ListenerClusterSwitched)))
             }
             byte = self.stream.read_u8() => match byte {
-                Ok(byte) => byte,
-                Err(io_err) if io_err.kind() == io::ErrorKind::UnexpectedEof => return None,
-                Err(io_err) => return Some(Err(Error::Io(io_err))),
+                Ok(byte) => Ok(byte),
+                Err(io_err) if io_err.kind() == io::ErrorKind::UnexpectedEof => Err(None),
+                Err(io_err) => Err(Some(Err(Error::Io(io_err)))),
             },
-        };
+        }
+    }
+
+    /// Reads the rest of a frame whose first byte `frame_start` returned.
+    async fn frame_rest(&mut self, magic: u8) -> Result<CounterEvent> {
         self.poisoned = true;
         let result = read_counter_event_after_magic(
             &mut self.stream,
@@ -183,7 +210,7 @@ impl CounterListener {
         )
         .await;
         self.poisoned = result.is_err();
-        Some(result)
+        result
     }
 
     /// Unregisters the listener and waits for the server's
@@ -353,6 +380,58 @@ mod tests {
         assert_eq!(listener.listener_id.len(), 16);
 
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn next_timeout_returns_none_until_an_event_arrives() {
+        let tcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp_listener.local_addr().unwrap();
+        let (go_tx, go_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = tcp_listener.accept().await.unwrap();
+            let (id, _name, listener_id) = read_counter_listener_id(&mut stream).await;
+            stream
+                .write_all(&response_header(id, 0x5B, 0x00))
+                .await
+                .unwrap();
+            go_rx.await.unwrap();
+            let event = counter_event_frame(0, "my-counter", &listener_id, 1, 0x00, 2, 0x00);
+            stream.write_all(&event).await.unwrap();
+            stream
+        });
+
+        let conn = HotRodConnection::connect(addr, "org.infinispan.COUNTER")
+            .await
+            .unwrap();
+        let mut listener = CounterListener::register(
+            conn,
+            "my-counter",
+            b"org.infinispan.COUNTER",
+            Duration::from_secs(5),
+            watch::channel(0).1,
+        )
+        .await
+        .expect("register");
+
+        assert!(matches!(
+            listener.next_timeout(Duration::from_millis(50)).await,
+            Some(Ok(None))
+        ));
+        go_tx.send(()).unwrap();
+        assert_eq!(
+            listener
+                .next_timeout(Duration::from_secs(5))
+                .await
+                .unwrap()
+                .unwrap(),
+            Some(CounterEvent {
+                old_value: 1,
+                old_state: CounterState::Valid,
+                new_value: 2,
+                new_state: CounterState::Valid,
+            })
+        );
+        let _stream = server.await.unwrap();
     }
 
     #[tokio::test]
