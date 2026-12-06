@@ -98,7 +98,7 @@ async fn drain() {
     }
 }
 
-const DRAIN_ROUNDS: usize = 4;
+const DRAIN_ROUNDS: usize = 0;
 
 /// This process's runtime and the persistent client for `settings`,
 /// building either first if needed.
