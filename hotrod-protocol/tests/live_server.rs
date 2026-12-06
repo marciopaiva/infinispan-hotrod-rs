@@ -2123,6 +2123,17 @@ async fn listener_receives_created_and_removed_events_in_order() {
         other => panic!("expected Created, got {other:?}"),
     }
     conn.remove(b"ci-listener-key").await.expect("cleanup");
+    // `close` reads the server's reply on this same connection, so the
+    // cleanup's event must be consumed first.
+    match listener
+        .next_timeout(std::time::Duration::from_secs(10))
+        .await
+        .expect("open")
+        .expect("ok")
+    {
+        Some(CacheEvent::Removed { key, .. }) => assert_eq!(key, b"ci-listener-key"),
+        other => panic!("expected Removed, got {other:?}"),
+    }
 
     listener.close().await.expect("close");
 }
