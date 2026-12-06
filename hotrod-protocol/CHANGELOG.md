@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-06
+
 ### Added
 
 - `HotRodClient::builder()`, which sets up a client in one expression:
