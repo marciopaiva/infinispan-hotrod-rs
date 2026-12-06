@@ -34,6 +34,26 @@ jobs:
           image="php:${{ matrix.php }}-cli-${{ matrix.libc == 'musl' && 'alpine' || 'bookworm' }}"
           docker run --rm -v "$PWD:/src" -w /src "$image" sh php-ext/ci/build-binary.sh
 
+      # The build image gained compilers and their runtime libraries; a
+      # user's image has none of them. Loading the binary in a fresh image
+      # catches a dependency only the build image had, such as libgcc_s.
+      - name: Load in a clean image
+        run: |
+          image="php:${{ matrix.php }}-cli-${{ matrix.libc == 'musl' && 'alpine' || 'bookworm' }}"
+          docker run --rm -v "$PWD/dist:/dist:ro" "$image" sh -euc '
+            mkdir /tmp/ext && cd /tmp/ext
+            php -r "\$z = new PharData(glob(\"/dist/*.zip\")[0]); \$z->extractTo(\"/tmp/ext\");"
+            php -d extension=/tmp/ext/infinispan.so -r "exit(extension_loaded(\"infinispan\") ? 0 : 1);" \
+              || {
+                php -d extension=/tmp/ext/infinispan.so -m 2>&1 | head -3
+                if command -v apk >/dev/null; then apk add --no-cache binutils >/dev/null; else apt-get update -qq && apt-get install -y -qq binutils >/dev/null; fi
+                echo "NEEDED:"; readelf -d /tmp/ext/infinispan.so | grep NEEDED
+                echo "undefined symbols outside libc:"; nm -D --undefined-only /tmp/ext/infinispan.so | grep -iE "unwind|aarch64|gcc" | head -20
+                exit 1
+              }
+            echo "loads in a clean $(php -r "echo PHP_VERSION;") image"
+          '
+
       - uses: actions/upload-artifact@v4
         with:
           name: php${{ matrix.php }}-${{ matrix.arch }}-${{ matrix.libc }}
