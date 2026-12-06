@@ -9,6 +9,15 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+### Added
+
+- `Cache::listen()`, `StrongCounter::listen()` and
+  `WeakCounter::listen()`, read with `next(timeout)` (ADR 0033).
+- `Client::nearCache()`, a per-process near cache that processes
+  pending invalidations before every read.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added

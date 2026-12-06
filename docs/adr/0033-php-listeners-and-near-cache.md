@@ -47,7 +47,7 @@ value that changed ten minutes ago. That is the problem ADR 0032 named.
 **Recommended:**
 
 ```php
-$listener = $cache->listen(events: ['created', 'modified', 'removed', 'expired'], includeCurrentState: false);
+$listener = $cache->listen(events: ['created', 'modified', 'removed', 'expired'], existing: false);
 while ($worker->running()) {
     $event = $listener->next(timeout: 1.0);   // array, or null on timeout
     if ($event !== null) { handle($event['type'], $event['key'], $event['version']); }
@@ -99,7 +99,7 @@ Rejected:
 **Recommended:**
 
 ```php
-$products = $client->nearCache('products', maxEntries: 1000);
+$products = $client->nearCache('products', size: 1000);
 $products->get('sku-42');     // from memory when valid, else from the server
 $products->put('sku-42', $value, ttl: 300);
 $products->statistics();      // hits, misses, invalidations
@@ -126,7 +126,7 @@ $products->statistics();      // hits, misses, invalidations
   `hotrod-protocol` would need a way to drain pending invalidations,
   which would also come back for approval.
 * Each near cache costs one more connection per PHP process, and up to
-  `maxEntries` values of memory per process. A pool of 50 FPM workers
+  `size` values of memory per process. A pool of 50 FPM workers
   with two near caches opens 100 listener connections.
 * If the invalidation connection drops, reads go to the server, so a
   dead feed costs speed, not correctness.

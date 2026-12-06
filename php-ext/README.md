@@ -225,6 +225,48 @@ Infinispan 15.1 or newer.
 `$cache->execute('task-name', ['param' => 'value'])` runs a task
 deployed on the server and returns its result as a string.
 
+### Listeners
+
+```php
+$listener = $cache->listen();                 // or events: ['removed'], existing: true
+while ($running) {
+    $event = $listener->next(timeout: 1.0);   // null when nothing came
+    if ($event) { echo $event['type'], ' ', $event['key'], "\n"; }
+}
+$listener->close();
+
+$changes = $client->counters()->strong('orders')->listen();
+$change = $changes->next(timeout: 1.0);       // old_value, new_value, old_state, new_state
+```
+
+A listener has a connection of its own and is meant for long-running
+workers: queue consumers, daemons, Octane or RoadRunner. `next` blocks
+the process for up to `timeout` seconds; under Swoole that blocks the
+whole worker, so keep it short there. An event has `type` (`created`,
+`modified`, `removed` or `expired`), `key`, `version` (null for
+`removed` and `expired`) and `retried`. `existing: true` first reports
+every entry already in the cache as `created`. When the connection
+fails, `next` throws `ConnectionException`; listen again then, knowing
+the events in between are lost.
+
+### Near cache
+
+```php
+$config = $client->nearCache('config', size: 1000);
+$config->get('feature-flags');    // from this process's memory when it can
+```
+
+A near cache keeps up to `size` values in the memory of each PHP
+process and drops one when the server reports that it changed. In
+PHP-FPM a worker keeps it across requests, which suits values read by
+every request and written rarely. Before each read it processes the
+changes that already arrived, so an idle worker does not serve a value
+changed long ago; a write still takes the network's delay to reach
+other processes. It has `get`, `put`, `remove`, `clear` and
+`statistics` (`hits`, `misses`, `invalidations`). Each near cache costs
+a connection and memory per process. A `clear` made through another
+client is not seen.
+
 ### Exceptions
 
 Every failure throws a subclass of `Infinispan\Exception`:
@@ -250,8 +292,8 @@ workflow live in
 
 ## Not in this version
 
-Listeners and near caching need their own design first (ADR 0032,
-phase 3). The Laravel and Symfony integrations are separate Composer
+Server-side listener filters and converters, which need Java code
+deployed on the server. The Laravel and Symfony integrations are separate Composer
 packages: `marciopaiva/infinispan-laravel` and
 `marciopaiva/infinispan-symfony`.
 
