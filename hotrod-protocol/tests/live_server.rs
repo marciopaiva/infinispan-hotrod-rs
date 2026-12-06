@@ -78,6 +78,31 @@ fn env_or(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
 }
 
+/// The release series of the server under test, from the same
+/// `INFINISPAN_VERSION` variable `ci/infinispan/setup.sh` takes, with the
+/// same 15.1 default. See `docs/adr/0028-supported-server-versions.md`
+/// for which features each series lacks.
+fn server_series() -> (u32, u32) {
+    let version = env_or("INFINISPAN_VERSION", "15.1");
+    let mut parts = version.split('.').map(|part| part.parse().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+}
+
+/// Whether the server under test has a feature `since` that series. A
+/// test for a feature the server lacks returns early through this,
+/// saying so, instead of failing on something this client cannot change.
+fn server_has(feature: &str, since: (u32, u32)) -> bool {
+    let series = server_series();
+    if series < since {
+        eprintln!(
+            "skipped: {feature} needs Infinispan {}.{} or newer, the server is {}.{}",
+            since.0, since.1, series.0, series.1
+        );
+        return false;
+    }
+    true
+}
+
 async fn connect() -> HotRodConnection {
     let addr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222");
     let user = env_or("INFINISPAN_USER", "testuser");
@@ -1050,32 +1075,39 @@ async fn administration_additional_tasks_round_trip_against_a_real_server() {
         .await
         .expect("update_configuration_attribute should succeed against a real server");
 
-    client
-        .administration()
-        .assign_alias(alias_name, cache_name)
-        .await
-        .expect("assign_alias should succeed against a real server");
+    // The assignAlias task first appears in 15.1, and from 15.2 on the
+    // server rejects the same request the Java client sends (ISPN000436,
+    // see the ADR above), so this part only runs against 15.1 itself.
+    if server_has("the assignAlias task", (15, 1)) && server_series() < (15, 2) {
+        client
+            .administration()
+            .assign_alias(alias_name, cache_name)
+            .await
+            .expect("assign_alias should succeed against a real server");
 
-    // A write through the alias must be visible under the original cache
-    // name: this confirms the alias actually points at the same cache,
-    // not just that the task returned without error.
-    client
-        .cache(alias_name)
-        .put(
-            b"alias-key",
-            b"alias-value",
-            Expiration::Default,
-            Expiration::Default,
-        )
-        .await
-        .expect("put through the alias should succeed");
-    let value = client
-        .cache(cache_name)
-        .get(b"alias-key")
-        .await
-        .expect("get should succeed")
-        .expect("value written through the alias should be visible under the real cache name");
-    assert_eq!(value, b"alias-value".to_vec());
+        // A write through the alias must be visible under the original
+        // cache name: this confirms the alias actually points at the same
+        // cache, not just that the task returned without error.
+        client
+            .cache(alias_name)
+            .put(
+                b"alias-key",
+                b"alias-value",
+                Expiration::Default,
+                Expiration::Default,
+            )
+            .await
+            .expect("put through the alias should succeed");
+        let value = client
+            .cache(cache_name)
+            .get(b"alias-key")
+            .await
+            .expect("get should succeed")
+            .expect("value written through the alias should be visible under the real cache name");
+        assert_eq!(value, b"alias-value".to_vec());
+    } else if server_series() >= (15, 2) {
+        eprintln!("skipped: assign_alias, which Infinispan 15.2 and newer reject");
+    }
 
     client
         .administration()
@@ -1987,6 +2019,9 @@ async fn near_cache_sees_a_remote_write_once_its_invalidation_event_lands() {
 #[tokio::test]
 #[ignore]
 async fn streaming_put_and_get_roundtrip_a_value_larger_than_one_chunk() {
+    if !server_has("streaming", (15, 1)) {
+        return;
+    }
     let _guard = lock_live_server();
     let cache = connect_client().await;
 
@@ -2045,6 +2080,9 @@ async fn streaming_put_and_get_roundtrip_a_value_larger_than_one_chunk() {
 #[tokio::test]
 #[ignore]
 async fn get_stream_dropped_mid_transfer_does_not_affect_a_later_operation() {
+    if !server_has("streaming", (15, 1)) {
+        return;
+    }
     let _guard = lock_live_server();
     let cache = connect_client().await;
 

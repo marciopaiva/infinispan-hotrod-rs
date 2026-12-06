@@ -10,7 +10,7 @@ extension, not started yet, that will expose it to PHP userland.
 [![Downloads](https://img.shields.io/crates/d/hotrod-protocol.svg)](https://crates.io/crates/hotrod-protocol)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-[Install](#install) | [Quick start](#quick-start) | [Status](#status) |
+[Supported servers](#supported-servers) | [Install](#install) | [Quick start](#quick-start) | [Status](#status) |
 [Feature matrix](#feature-matrix) | [Known limitations](#known-limitations) |
 [Layout](#layout) | [Documentation](#documentation) | [Why](#why) |
 [License](#license)
@@ -34,6 +34,16 @@ for exactly what that promise covers.
 
 The PHP extension (`php-ext/`) has not started. Every claim above is
 about `hotrod-protocol` alone.
+
+## Supported servers
+
+Infinispan 15.0 and newer. CI runs the live-server suite against 15.0,
+15.1, 15.2, 16.0 and 16.3. Two features need more than the minimum:
+streaming needs 15.1, and assigning a cache alias works against 15.1
+only, since 15.2 and newer reject the request the Java client itself
+sends. 14.0 is not supported. See
+[ADR 0028](docs/adr/0028-supported-server-versions.md) for the test
+results behind this.
 
 ## Install
 
@@ -113,12 +123,12 @@ tests use.
 | Typed values (`Marshaller` trait, `TypedCache`) | Yes | Yes (bytes/UTF-8 built in; bring your own format otherwise; also covers remote query and multimap cache) | Yes |
 | Remote query (Protobuf / Ickle) | Yes | Yes (entities/projections as bytes or scalars; `execute_statement` for DELETE/UPDATE; `stream` pages through large result sets instead of buffering) | Partial (the request/response path is, but only with zero matching rows: this crate has no Protobuf marshaller of its own to store a real entity with, see `docs/adr/0013-remote-query.md`) |
 | Remote task execution | Yes | Yes (`execute`/`execute_near`; params and result are raw bytes, no typed wrapper yet) | No (the CI server image has no script engine to deploy a task with, confirmed empirically and documented in `docs/adr/0025-remote-task-execution.md`) |
-| Streaming for large values | Yes | Yes | Yes |
+| Streaming for large values | Yes | Yes (needs Infinispan 15.1 or newer) | Yes |
 | Server-side iteration | Yes | Yes | Yes |
 | Client statistics | Yes | Yes | Yes |
 | Tracing: local spans (via the `tracing` crate) | No | Yes | n/a (local-only, nothing server-side to validate against) |
 | Tracing: trace-context propagation to the server | Yes | No ([#54](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/54)) | n/a |
-| Remote administration (create/remove/list caches, reindex, index schema, config attribute, alias, templates) | Yes | Yes | Yes |
+| Remote administration (create/remove/list caches, reindex, index schema, config attribute, alias, templates) | Yes | Yes (assigning an alias works against Infinispan 15.1 only, see [ADR 0028](docs/adr/0028-supported-server-versions.md)) | Yes |
 | Multi-cluster failover | Yes | Yes (plus proactive switch-back once an abandoned cluster recovers, and per-cluster auth/TLS overrides) | Partial (a manual switch between clusters is; automatic failover triggered by a live connection failure is covered by a fake-server unit test only, not yet by a live one) |
 | PHP extension | n/a | Not started | n/a |
 
@@ -132,6 +142,10 @@ own: a row's notes carry the limitations that still apply even where a
 feature is implemented and validated.
 
 ## Known limitations
+
+- Supported servers are Infinispan 15.0 and newer. Streaming needs 15.1,
+  and assigning a cache alias works against 15.1 only
+  ([ADR 0028](docs/adr/0028-supported-server-versions.md)).
 
 - GSSAPI authentication is not implemented
   ([#9](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/9)).

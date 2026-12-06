@@ -1,6 +1,7 @@
 /target
 Cargo.lock
 /ci/infinispan-tls/generated/
+/ci/infinispan/generated/
 bench/java/target/
 *.so
 *.dll
