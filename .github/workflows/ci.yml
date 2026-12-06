@@ -23,8 +23,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      # The default workspace members: everything but php-ext, which
+      # needs PHP and has its own job below.
       - name: Unit tests
-        run: cargo test --workspace
+        run: cargo test
 
   # Builds the library with the oldest Rust its rust-version promises.
   # The fallback resolver picks dependency versions that support it, the
@@ -57,6 +59,59 @@ jobs:
       - uses: obi1kenobi/cargo-semver-checks-action@v2
         with:
           package: hotrod-protocol
+
+  # The PHP extension (ADR 0031): lint and unit tests, then .phpt tests,
+  # a forking CLI script and a PHP-FPM pool against a real server.
+  php-ext:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PHP 8.3, FPM, a FastCGI client and clang
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq php8.3-cli php8.3-dev php8.3-fpm libfcgi-bin clang libclang-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy -p infinispan --all-targets -- -D warnings
+
+      - name: Unit tests
+        run: cargo test -p infinispan
+
+      - name: Build the extension
+        run: cargo build -p infinispan --release
+
+      - name: Start Infinispan
+        run: ci/infinispan/setup.sh
+
+      # run-tests.php writes next to itself, so it runs from a copy.
+      - name: PHP tests
+        run: |
+          cp "$(php-config --extension-dir)/build/run-tests.php" "$RUNNER_TEMP/" 2>/dev/null \
+            || cp /usr/lib/php/*/build/run-tests.php "$RUNNER_TEMP/"
+          php "$RUNNER_TEMP/run-tests.php" -q --show-diff \
+            -d extension=$PWD/target/release/libinfinispan.so php-ext/tests/phpt \
+            | tee "$RUNNER_TEMP/phpt.txt"
+          grep -q "Tests failed    :     0" "$RUNNER_TEMP/phpt.txt"
+          ! grep -q "^SKIP" "$RUNNER_TEMP/phpt.txt"
+        env:
+          INFINISPAN_LIVE: "1"
+
+      - name: Fork in the CLI
+        run: php -d extension=$PWD/target/release/libinfinispan.so php-ext/tests/fork.php
+
+      - name: PHP-FPM pool, one connection per worker
+        run: WORKERS=4 REQUESTS=200 php-ext/tests/fpm/run.sh $PWD/target/release/libinfinispan.so
+
+      - name: Infinispan logs on failure
+        if: failure()
+        run: docker logs infinispan-live-test 2>&1 | tail -100
 
   live-test:
     needs: test
