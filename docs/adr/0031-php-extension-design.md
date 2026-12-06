@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed. Nothing here is implemented. Each numbered decision below
-needs the maintainer's choice before `php-ext` gets its first line of
-code, since adding `ext-php-rs` and choosing what PHP userland sees are
-both stop-and-ask items in this project's working agreement.
+Accepted. The maintainer approved the recommendations below and the
+spike that tested decision 1, whose results are at the end. Adding
+`ext-php-rs` to `php-ext` is approved with it. Widening the PHP API
+beyond decision 3 still goes back to the maintainer.
 
 ## Context
 
@@ -150,6 +150,43 @@ If these recommendations are accepted:
   then through its own Propose step.
 * Each feature added to the PHP API later widens what PHP userland
   sees, so it goes back to the maintainer under the working agreement.
+
+## Spike results
+
+A spike on branch `spike/php-ext` (not merged) built decisions 1 to 3
+in about 250 lines with `ext-php-rs` 0.17.1 and PHP 8.3 (NTS), using
+`HotRodClient::builder` (ADR 0030). Its CI job ran against Infinispan
+15.1:
+
+* **The runtime survives PHP-FPM's model.** A pool of 4 static workers
+  served 200 requests, each a binary-safe put, get and remove. Every
+  worker built its runtime in its own process (none in the master), and
+  each connected exactly once for its 50 requests. So persistent
+  clients work as decision 2 intends.
+* **The fork rule works.** A CLI script that connected and then called
+  `pcntl_fork`: the child built a new runtime and client and used them;
+  the parent kept working on its own, and saw the child's write.
+* **Latency is low.** 1,000 sequential put and get pairs of 1 KiB took
+  about 283 microseconds per pair in one process, including the
+  `block_on` round trip.
+* **Errors cross as typed exceptions**, and Rust panics are caught by
+  `ext-php-rs` at every entry point.
+
+It also found three things the real extension must handle:
+
+* A wrong password arrives as `Error::Server` with status `0x85` (a
+  server security error), so the spike reported it as
+  `ServerException`. The mapping must turn that status into
+  `AuthenticationException`.
+* Once `php-ext` depends on `ext-php-rs`, `cargo clippy --all-targets`
+  and `cargo test --workspace` need PHP development headers and `clang`.
+  The CI `test` job must install them, or `php-ext` must leave the
+  workspace's default members so that `hotrod-protocol` contributors
+  are not forced to install PHP.
+* `tokio::net::lookup_host` uses Tokio's blocking thread pool, so even
+  a current-thread runtime owns threads. That is why a runtime inherited
+  across a fork is leaked, never dropped: dropping it would wait on
+  threads that do not exist in the child.
 
 ## Open questions
 
