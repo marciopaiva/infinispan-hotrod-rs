@@ -15,8 +15,7 @@ published as prebuilt binaries in
 
 - `Listener::close` and `CounterListener::close` threw an
   `Infinispan\Exception` (unexpected opcode) when an event was still
-  unread, through
-  `hotrod-protocol`'s listener close.
+  unread. The fix is in `hotrod-protocol`'s listener close.
 
 ## [0.5.1] - 2026-12-06
 
