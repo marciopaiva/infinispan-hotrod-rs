@@ -94,7 +94,7 @@ pub(crate) fn run_near<T>(
 /// task that reads several events in a row.
 async fn drain() {
     for _ in 0..DRAIN_ROUNDS {
-        tokio::task::yield_now().await;
+        std::future::ready(()).await;
     }
 }
 
