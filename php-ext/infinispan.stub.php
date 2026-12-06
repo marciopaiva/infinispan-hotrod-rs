@@ -36,6 +36,7 @@ class Client
     public function admin(): Admin {}
     public function counters(): Counters {}
     public function multimap(string $name, bool $duplicates = false): Multimap {}
+    public function nearCache(string $name, int $size = 1000): NearCache {}
     public function registerProtoSchema(string $name, string $schema): void {}
     /** @return list<array{address: string, cache: string, idle: int, checked_out: int, max: int}> */
     public function poolStatistics(): array {}
@@ -73,6 +74,7 @@ class Counters
 class StrongCounter
 {
     public function getName(): string {}
+    public function listen(): CounterListener {}
     public function value(): int {}
     public function addAndGet(int $delta): int {}
     public function incrementAndGet(): int {}
@@ -87,6 +89,7 @@ class StrongCounter
 class WeakCounter
 {
     public function getName(): string {}
+    public function listen(): CounterListener {}
     public function value(): int {}
     public function add(int $delta): void {}
     public function increment(): void {}
@@ -131,6 +134,31 @@ class CacheIterator implements \Iterator
     public function next(): void {}
 }
 
+class NearCache
+{
+    public function getName(): string {}
+    public function get(string $key): ?string {}
+    public function put(string $key, string $value, int $ttl = 0): void {}
+    public function remove(string $key): bool {}
+    public function clear(): void {}
+    /** @return array{hits: int, misses: int, invalidations: int} */
+    public function statistics(): array {}
+}
+
+class Listener
+{
+    /** @return ?array{type: 'created'|'modified'|'removed'|'expired', key: string, version: ?int, retried: bool} */
+    public function next(float $timeout = 1.0): ?array {}
+    public function close(): void {}
+}
+
+class CounterListener
+{
+    /** @return ?array{old_value: int, new_value: int, old_state: string, new_state: string} */
+    public function next(float $timeout = 1.0): ?array {}
+    public function close(): void {}
+}
+
 class Cache
 {
     public function getName(): string {}
@@ -161,6 +189,8 @@ class Cache
     /** @return array{hits: int, misses: int, stores: int, removes: int, average_read_ms: float, average_store_ms: float, average_remove_ms: float, seconds_since_reset: float} */
     public function clientStatistics(): array {}
     public function iterate(int $batch = 100): CacheIterator {}
+    /** @param list<'created'|'modified'|'removed'|'expired'>|null $events */
+    public function listen(?array $events = null, bool $existing = false): Listener {}
     /** @param callable(Transaction): mixed $body */
     public function transaction(callable $body): bool {}
     /**

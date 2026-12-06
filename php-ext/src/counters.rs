@@ -14,6 +14,7 @@ use ext_php_rs::types::ZendHashTable;
 use hotrod_protocol::{CounterConfiguration, CounterType, Storage};
 
 use crate::errors::invalid;
+use crate::listeners::CounterListener;
 use crate::process;
 use crate::settings::Settings;
 use crate::table;
@@ -212,6 +213,16 @@ impl StrongCounter {
 
 #[php_impl]
 impl StrongCounter {
+    /// Listens for this counter's changes, on a connection of its own.
+    /// Read them with `CounterListener::next`.
+    pub fn listen(&self) -> PhpResult<CounterListener> {
+        let feed = self.run(async |counter| counter.listen().await)?;
+        Ok(CounterListener {
+            opened_in: process::pid(),
+            feed: Some(feed),
+        })
+    }
+
     pub fn get_name(&self) -> String {
         self.name.clone()
     }
@@ -282,6 +293,16 @@ impl WeakCounter {
 
 #[php_impl]
 impl WeakCounter {
+    /// Listens for this counter's changes, on a connection of its own.
+    /// Read them with `CounterListener::next`.
+    pub fn listen(&self) -> PhpResult<CounterListener> {
+        let feed = self.run(async |counter| counter.listen().await)?;
+        Ok(CounterListener {
+            opened_in: process::pid(),
+            feed: Some(feed),
+        })
+    }
+
     pub fn get_name(&self) -> String {
         self.name.clone()
     }

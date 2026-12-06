@@ -47,7 +47,7 @@ value that changed ten minutes ago. That is the problem ADR 0032 named.
 **Recommended:**
 
 ```php
-$listener = $cache->listen(events: ['created', 'modified', 'removed', 'expired'], includeCurrentState: false);
+$listener = $cache->listen(events: ['created', 'modified', 'removed', 'expired'], existing: false);
 while ($worker->running()) {
     $event = $listener->next(timeout: 1.0);   // array, or null on timeout
     if ($event !== null) { handle($event['type'], $event['key'], $event['version']); }
@@ -99,7 +99,7 @@ Rejected:
 **Recommended:**
 
 ```php
-$products = $client->nearCache('products', maxEntries: 1000);
+$products = $client->nearCache('products', size: 1000);
 $products->get('sku-42');     // from memory when valid, else from the server
 $products->put('sku-42', $value, ttl: 300);
 $products->statistics();      // hits, misses, invalidations
@@ -125,8 +125,16 @@ $products->statistics();      // hits, misses, invalidations
   process. If that cannot be made reliable from the extension alone,
   `hotrod-protocol` would need a way to drain pending invalidations,
   which would also come back for approval.
+* Result: the extension yields to the runtime a few times before each
+  near cache call, which polls the I/O driver and lets the invalidation
+  task run. The live test (`php-ext/tests/phpt/113-live-near-cache.phpt`)
+  changes and removes a value from a forked process while the parent
+  makes no call, and the parent's next read sees the change. Run once
+  with the yields removed, the same test failed: the parent kept
+  serving the old value, even after a removal and two idle seconds. No
+  `hotrod-protocol` change was needed.
 * Each near cache costs one more connection per PHP process, and up to
-  `maxEntries` values of memory per process. A pool of 50 FPM workers
+  `size` values of memory per process. A pool of 50 FPM workers
   with two near caches opens 100 listener connections.
 * If the invalidation connection drops, reads go to the server, so a
   dead feed costs speed, not correctness.

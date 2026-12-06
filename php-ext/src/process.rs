@@ -10,10 +10,10 @@
 //! inherited runtime and clients are leaked, never dropped: dropping them
 //! would wait on threads that do not exist in the child.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use ext_php_rs::exception::PhpResult;
-use hotrod_protocol::HotRodClient;
+use hotrod_protocol::{HotRodClient, NearCacheOptions, NearCachedCache};
 
 use crate::errors::{to_php, ConnectionException};
 use crate::settings::Settings;
@@ -22,10 +22,17 @@ use crate::settings::Settings;
 /// sees more distinct settings than this drops the least recently used.
 pub(crate) const MAX_CLIENTS: usize = 8;
 
+/// How many near caches a process keeps, each with its own listener
+/// connection and local store (ADR 0033).
+pub(crate) const MAX_NEAR_CACHES: usize = 16;
+
 struct Process {
     pid: u32,
     runtime: tokio::runtime::Runtime,
     clients: Lru<Settings, HotRodClient>,
+    /// By options, cache name and size, so a worker reuses one across
+    /// requests.
+    near_caches: Lru<(Settings, String, usize), NearCachedCache>,
     connects: u64,
 }
 
@@ -38,13 +45,74 @@ pub(crate) fn run<T>(
     op: impl AsyncFnOnce(HotRodClient) -> hotrod_protocol::Result<T>,
 ) -> PhpResult<T> {
     let mut guard = PROCESS.lock().unwrap_or_else(|p| p.into_inner());
+    let (process, client) = prepare(&mut guard, settings)?;
+    process.runtime.block_on(op(client)).map_err(to_php)
+}
+
+/// Runs `op` with this process's near cache for `name`, building it the
+/// first time. Before `op` runs, the runtime gets a turn to process the
+/// invalidations already waiting on the near cache's listener
+/// connection, so a read from memory cannot return a value the server
+/// changed while this process was idle (ADR 0033, decision 2).
+pub(crate) fn run_near<T>(
+    settings: &Settings,
+    name: &str,
+    max_entries: usize,
+    op: impl AsyncFnOnce(NearCachedCache) -> hotrod_protocol::Result<T>,
+) -> PhpResult<T> {
+    let mut guard = PROCESS.lock().unwrap_or_else(|p| p.into_inner());
+    let (process, client) = prepare(&mut guard, settings)?;
+    let key = (settings.clone(), name.to_owned(), max_entries);
+    let near = match process.near_caches.get(&key) {
+        Some(near) => near.clone(),
+        None => {
+            let near = process
+                .runtime
+                .block_on(
+                    client
+                        .cache(name)
+                        .near_cache(NearCacheOptions { max_entries }),
+                )
+                .map_err(to_php)?;
+            process.near_caches.insert(key, near.clone());
+            near
+        }
+    };
+    process
+        .runtime
+        .block_on(async move {
+            drain().await;
+            op(near).await
+        })
+        .map_err(to_php)
+}
+
+/// Lets every task with input already waiting run before the caller
+/// continues. A task yielding goes to the back of the queue, behind the
+/// tasks the I/O driver wakes when it is polled, which happens before
+/// the yielded task resumes; a few rounds also cover an invalidation
+/// task that reads several events in a row.
+async fn drain() {
+    for _ in 0..DRAIN_ROUNDS {
+        tokio::task::yield_now().await;
+    }
+}
+
+const DRAIN_ROUNDS: usize = 4;
+
+/// This process's runtime and the persistent client for `settings`,
+/// building either first if needed.
+fn prepare<'a>(
+    guard: &'a mut MutexGuard<'_, Option<Process>>,
+    settings: &Settings,
+) -> PhpResult<(&'a mut Process, HotRodClient)> {
     let pid = std::process::id();
     if guard.as_ref().is_some_and(|process| process.pid != pid) {
         std::mem::forget(guard.take());
     }
-    let process = match guard.as_mut() {
+    let process: &'a mut Process = match &mut **guard {
         Some(process) => process,
-        None => {
+        slot @ None => {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -53,10 +121,11 @@ pub(crate) fn run<T>(
                         "cannot start the Infinispan runtime: {err}"
                     ))
                 })?;
-            guard.insert(Process {
+            slot.insert(Process {
                 pid,
                 runtime,
                 clients: Lru::new(MAX_CLIENTS),
+                near_caches: Lru::new(MAX_NEAR_CACHES),
                 connects: 0,
             })
         }
@@ -74,7 +143,7 @@ pub(crate) fn run<T>(
             client
         }
     };
-    process.runtime.block_on(op(client)).map_err(to_php)
+    Ok((process, client))
 }
 
 /// The current process ID, recorded by objects that keep a connection
