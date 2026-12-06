@@ -1,0 +1,41 @@
+name: PHP extension binaries
+
+# Builds the infinispan extension for every supported PHP version, CPU
+# and libc, named as PIE's pre-packaged-binary method expects
+# (ADR 0031, decision 6). Each build runs in the official php Docker
+# image through `docker run`, since JavaScript actions cannot run inside
+# an Alpine container. The Debian 12 images set the glibc floor at 2.36.
+on:
+  pull_request:
+    paths:
+      - "php-ext/**"
+      - "hotrod-protocol/src/**"
+      - ".github/workflows/php-ext-binaries.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: PHP ${{ matrix.php }}, ${{ matrix.arch }}, ${{ matrix.libc }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.2", "8.3", "8.4", "8.5"]
+        arch: [x86_64, arm64]
+        libc: [glibc, musl]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build, load and package
+        run: |
+          image="php:${{ matrix.php }}-cli-${{ matrix.libc == 'musl' && 'alpine' || 'bookworm' }}"
+          docker run --rm -v "$PWD:/src" -w /src "$image" sh php-ext/ci/build-binary.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: php${{ matrix.php }}-${{ matrix.arch }}-${{ matrix.libc }}
+          path: dist/*.zip
+          if-no-files-found: error
