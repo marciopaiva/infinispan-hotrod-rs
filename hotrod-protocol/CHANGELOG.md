@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-06
+
 ### Fixed
 
 - `CounterManager::define` returned `true` for a counter that was
