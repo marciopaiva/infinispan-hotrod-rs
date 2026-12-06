@@ -182,6 +182,13 @@ async fn builder_resolves_connects_and_authenticates_against_a_real_server() {
         cache.get(b"builder-key").await.expect("get").as_deref(),
         Some(&b"builder-value"[..])
     );
+
+    // The query test reads every entry of this cache as Protobuf, so a
+    // raw value left behind makes it fail whenever it runs after this one.
+    cache
+        .remove(b"builder-key")
+        .await
+        .expect("remove the test entry");
 }
 
 async fn connect_with_digest() -> HotRodConnection {
