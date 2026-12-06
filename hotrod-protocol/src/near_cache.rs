@@ -566,6 +566,15 @@ impl NearCachedCache {
             .await
     }
 
+    /// Whether the invalidation listener is still running. Once it stops
+    /// (its connection dropped, the server restarted, the client switched
+    /// clusters), every `get` goes to the server: still correct, but no
+    /// longer a near cache. A caller that keeps one for a long time, such
+    /// as a PHP-FPM worker, checks this and builds a new one.
+    pub fn is_alive(&self) -> bool {
+        self.state.is_alive()
+    }
+
     /// This near cache's own hit/miss/invalidation counts and current
     /// local size. Named `near_cache_statistics`, not `statistics`,
     /// deliberately: `Deref` already reaches the wrapped
@@ -1083,9 +1092,14 @@ mod tests {
                 .expect("near_cache should register its listener");
 
             assert_eq!(near.get(b"key").await.unwrap(), Some(b"value".to_vec()));
+            assert!(near.is_alive());
 
             let after_death = poll_until(&near, b"key", b"value-after-death").await;
             assert_eq!(after_death, b"value-after-death");
+            assert!(
+                !near.is_alive(),
+                "a dead feed must be visible to callers that keep the near cache"
+            );
 
             server.await.unwrap();
         }
