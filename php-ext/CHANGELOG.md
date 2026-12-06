@@ -9,6 +9,19 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+### Added
+
+- `Infinispan\Admin`, from `Client::admin()`: list, create, get-or-create
+  and remove caches, reindex and update index schemas, and create and
+  remove templates (ADR 0032, phase 1).
+- `Infinispan\Counters`, `StrongCounter` and `WeakCounter`, from
+  `Client::counters()`, with `CounterOutOfBoundsException` and
+  `CounterNotFoundException`.
+- `Cache::getWithMetadata`, `size`, `ping`, `stats` and
+  `clientStatistics`, and `Client::poolStatistics`.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

@@ -7,7 +7,7 @@ repository, with [`ext-php-rs`](https://github.com/davidcole1340/ext-php-rs).
 The design is recorded in
 [ADR 0031](../docs/adr/0031-php-extension-design.md).
 
-**Status: 0.2, pre-release.** The API is small on purpose and may still
+**Status: 0.3, pre-release.** The API is small on purpose and may still
 change. There are no prebuilt binaries yet.
 
 ## What it does
@@ -83,6 +83,11 @@ An unknown or mistyped option throws `ValueError`.
 | `getMultiple(array $keys)` | `array`, every requested key to its value or `null` |
 | `putMultiple(array $values, int $ttl = 0)` | `void` |
 | `clear()` | `void`, empties the whole cache |
+| `getWithMetadata(string $key)` | `?array`: `value`, `version`, `created` and `last_used` (Unix seconds or `null`), `lifespan` and `max_idle` (seconds, or `null` when the entry has none of its own) |
+| `size()` | `int`, entries across the cluster |
+| `ping()` | `void`, throws when the server does not answer |
+| `stats()` | `array<string, string>`, the server's statistics for the cache |
+| `clientStatistics()` | `array`: `hits`, `misses`, `stores`, `removes`, their average times in milliseconds, and `seconds_since_reset`, as this process measured them |
 | `getName()` | `string` |
 
 A `$ttl` of 0 uses the cache's own default lifespan. The versioned
@@ -93,15 +98,72 @@ sets a new one. Keys given to
 `getMultiple` and `putMultiple` must be valid UTF-8, since they are PHP
 array keys.
 
+### Administration
+
+`$client->admin()` returns an `Infinispan\Admin`, for setting up caches
+from code instead of the server's configuration:
+
+```php
+$admin = $client->admin();
+$admin->getOrCreateCache('reports', configuration: '<distributed-cache/>');
+$admin->cacheNames();               // list<string>
+$admin->removeCache('reports');
+```
+
+| Method | Does |
+| --- | --- |
+| `cacheNames()` | lists the caches |
+| `createCache(string $name, ?string $template = null, ?string $configuration = null, bool $volatile = false)` | creates a cache from a template name or an XML, JSON or YAML configuration (exactly one of the two); fails if it exists |
+| `getOrCreateCache(...)` | the same, but does nothing if the cache exists |
+| `removeCache(string $name)` | removes a cache and its data from the cluster |
+| `reindex(string $name)`, `updateIndexSchema(string $name)` | for indexed caches |
+| `createTemplate(string $name, string $configuration, bool $volatile = false)`, `removeTemplate(string $name)` | cache templates |
+
+A volatile cache or template is not kept in the server's configuration,
+so it is gone after a restart. The server needs the admin permission for
+these calls.
+
+### Counters
+
+`$client->counters()` returns an `Infinispan\Counters`:
+
+```php
+$counters = $client->counters();
+$counters->defineStrong('orders', initial: 0);          // false if it exists
+$counters->defineStrong('seats', initial: 0, lower: 0, upper: 100);
+$counters->defineWeak('page-views');
+
+$orders = $counters->strong('orders');
+$orders->incrementAndGet();                             // int, the new value
+$orders->compareAndSet(5, 6);                           // bool
+
+$views = $counters->weak('page-views');
+$views->increment();                                    // no return value
+$views->value();                                        // eventually consistent
+```
+
+A strong counter is linearizable and every update returns the new value:
+`value`, `addAndGet`, `incrementAndGet`, `decrementAndGet`,
+`compareAndSet`, `compareAndSwap`, `getAndSet`, `reset` and `remove`. A
+bounded one throws `CounterOutOfBoundsException` instead of crossing a
+bound. A weak counter is cheaper under contention, and its updates
+return nothing: `value`, `add`, `increment`, `decrement`, `reset` and
+`remove`. `Counters` also has `isDefined`, `names`, `configuration` and
+`remove`. Removing a counter drops its value but keeps its definition,
+so the next use starts from the initial value again. Using a counter
+that was never defined throws `CounterNotFoundException`.
+
 ### Exceptions
 
 Every failure throws a subclass of `Infinispan\Exception`:
-`ConnectionException`, `TimeoutException`, `AuthenticationException` or
-`ServerException`. A bad argument throws `ValueError`.
+`ConnectionException`, `TimeoutException`, `AuthenticationException`,
+`ServerException`, `CounterOutOfBoundsException` or
+`CounterNotFoundException`. A bad argument throws `ValueError`.
 
 `infinispan_process_info()` reports what the current process holds
-(its runtime, persistent clients and connection count), for
-diagnostics.
+(its runtime, persistent clients and connection count), and
+`$client->poolStatistics()` lists its connection pools (`address`,
+`cache`, `idle`, `checked_out`, `max`), for diagnostics.
 
 ## Install with PIE
 
@@ -116,10 +178,12 @@ workflow live in
 
 ## Not in this version
 
-Listeners, remote query, streaming, transactions, counters, multimap,
-near caching and administration. A PSR-16, Symfony and Laravel
-integration will come as a separate Composer package (ADR 0031,
-decision 4).
+Multimap, transactions, server-side iteration, remote query, streaming,
+remote tasks, OAUTHBEARER and multi-cluster failover come next (ADR
+0032, phase 2). Listeners and near caching need their own design first
+(phase 3). The Laravel and Symfony integrations are separate Composer
+packages: `marciopaiva/infinispan-laravel` and
+`marciopaiva/infinispan-symfony`.
 
 ## Tests
 
