@@ -123,10 +123,14 @@ impl Listener {
             .as_mut()
             .ok_or_else(|| closed("the listener is closed"))?;
         let step = process::block_on(self.opened_in, async move {
-            match tokio::time::timeout(wait, feed.next()).await {
-                Err(_) => Ok(Step::Timeout),
-                Ok(None) => Ok(Step::Closed),
-                Ok(Some(event)) => event.map(Step::Event),
+            // `next_timeout`, not a timeout around `next`: cancelling `next`
+            // after a frame's first byte would poison the listener and
+            // lose that event.
+            match feed.next_timeout(wait).await {
+                None => Ok(Step::Closed),
+                Some(Ok(None)) => Ok(Step::Timeout),
+                Some(Ok(Some(event))) => Ok(Step::Event(event)),
+                Some(Err(err)) => Err(err),
             }
         });
         match step {
@@ -204,10 +208,14 @@ impl CounterListener {
             .as_mut()
             .ok_or_else(|| closed("the listener is closed"))?;
         let step = process::block_on(self.opened_in, async move {
-            match tokio::time::timeout(wait, feed.next()).await {
-                Err(_) => Ok(Step::Timeout),
-                Ok(None) => Ok(Step::Closed),
-                Ok(Some(event)) => event.map(Step::Event),
+            // `next_timeout`, not a timeout around `next`: cancelling `next`
+            // after a frame's first byte would poison the listener and
+            // lose that event.
+            match feed.next_timeout(wait).await {
+                None => Ok(Step::Closed),
+                Some(Ok(None)) => Ok(Step::Timeout),
+                Some(Ok(Some(event))) => Ok(Step::Event(event)),
+                Some(Err(err)) => Err(err),
             }
         });
         match step {

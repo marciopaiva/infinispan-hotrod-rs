@@ -63,19 +63,26 @@ pub(crate) fn run_near<T>(
     let mut guard = PROCESS.lock().unwrap_or_else(|p| p.into_inner());
     let (process, client) = prepare(&mut guard, settings)?;
     let key = (settings.clone(), name.to_owned(), max_entries);
-    let near = match process.near_caches.get(&key) {
-        Some(near) => near.clone(),
-        None => {
-            let near = process
-                .runtime
-                .block_on(
-                    client
-                        .cache(name)
-                        .near_cache(NearCacheOptions { max_entries }),
-                )
-                .map_err(to_php)?;
-            process.near_caches.insert(key, near.clone());
-            near
+    // A near cache whose invalidation listener stopped (the server
+    // restarted, a firewall dropped the idle connection) still answers
+    // correctly, but only from the server. Build a new one in its place;
+    // if that fails too, keep reading through the old one.
+    let near = match process.near_caches.get(&key).cloned() {
+        Some(near) if near.is_alive() => near,
+        stale => {
+            let built = process.runtime.block_on(
+                client
+                    .cache(name)
+                    .near_cache(NearCacheOptions { max_entries }),
+            );
+            match (built, stale) {
+                (Ok(near), _) => {
+                    process.near_caches.insert(key, near.clone());
+                    near
+                }
+                (Err(_), Some(stale)) => stale,
+                (Err(err), None) => return Err(to_php(err)),
+            }
         }
     };
     process
