@@ -135,7 +135,7 @@ tests use.
 | Tracing: trace-context propagation to the server | Yes | No ([#54](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/54)) | n/a |
 | Remote administration (create/remove/list caches, reindex, index schema, config attribute, alias, templates) | Yes | Yes (assigning a new alias fails on Infinispan 15.2.6 and newer, a server regression, see [ADR 0028](docs/adr/0028-supported-server-versions.md)) | Yes |
 | Multi-cluster failover | Yes | Yes (plus proactive switch-back once an abandoned cluster recovers, and per-cluster auth/TLS overrides) | Partial (a manual switch between clusters is; automatic failover triggered by a live connection failure is covered by a fake-server unit test only, not yet by a live one) |
-| PHP extension | n/a | Partial (0.3, pre-release: core, versioned and bulk operations, metadata, statistics, administration and counters; see [`php-ext/README.md`](php-ext/README.md)) | Yes (PHP 8.3, CLI fork and a PHP-FPM pool) |
+| PHP extension | n/a | Partial (0.4, pre-release: everything but listeners and near caching; see [`php-ext/README.md`](php-ext/README.md)) | Yes (PHP 8.3, CLI fork and a PHP-FPM pool) |
 
 "Validated" means there is a test under
 `hotrod-protocol/tests/live_server.rs`, gated behind `#[ignore]` and

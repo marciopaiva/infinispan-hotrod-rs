@@ -64,6 +64,9 @@ $cache->getMultiple(['a', 'b']);                    // ['a' => ..., 'b' => null]
 | `tls` | off | `true`, or an array with `server_name`, `ca_file`, and `cert_file` with `key_file` for a client certificate. Without `ca_file`, the system trust store is used. |
 | `timeout` | `5` | Seconds, for connecting and for each operation. |
 | `max_retries` | `3` | How often a failed operation is retried on another node. |
+| `oauth_token` | none | A token from an OAuth 2.0 provider, for SASL OAUTHBEARER, instead of `username` and `password`. |
+| `clusters` | none | Alternate clusters to fail over to when every server of the current one fails: an array from a name to its servers, as in `servers`. |
+| `server_failure_timeout` | client default | Seconds a failed server is skipped before it is tried again; `0` never skips one. |
 
 An unknown or mistyped option throws `ValueError`.
 
@@ -153,6 +156,75 @@ return nothing: `value`, `add`, `increment`, `decrement`, `reset` and
 so the next use starts from the initial value again. Using a counter
 that was never defined throws `CounterNotFoundException`.
 
+### Multimap
+
+`$client->multimap('name')` returns an `Infinispan\Multimap`, for a
+cache where each key holds a collection of values: `get` (a list),
+`getWithMetadata`, `put` (adds one value), `remove` (the key and all its
+values), `removeValue`, `containsKey`, `containsValue`, `containsEntry`
+and `size`. `$client->multimap('name', duplicates: true)` keeps the same
+value more than once under a key.
+
+### Transactions
+
+```php
+$committed = $cache->transaction(function (Infinispan\Transaction $tx) {
+    $stock = (int) $tx->get('stock');
+    $tx->put('stock', (string) ($stock - 1));
+    $tx->put('order:42', 'reserved');
+});
+```
+
+The writes are sent together when the callable returns. `transaction`
+returns false when the server rolled them back because a value the
+callable read changed meanwhile; none of them happened, and the usual
+answer is to run it again. When the callable throws, nothing is written
+and the exception propagates. The cache must be transactional on the
+server (`<transaction mode="NON_XA"/>`). `$tx` only works inside its
+callable.
+
+### Iteration
+
+```php
+foreach ($cache->iterate(batch: 500) as $key => $value) { ... }
+```
+
+Every entry of the cache, fetched one batch per round trip. Each
+`foreach` starts a new pass. Entries written meanwhile may or may not be
+seen.
+
+### Remote query
+
+```php
+$client->registerProtoSchema('shop.proto', file_get_contents('shop.proto'));
+$result = $cache->query('FROM shop.Product WHERE price < :max', ['max' => 10], limit: 20);
+foreach ($result['rows'] as $bytes) { /* decode with google/protobuf */ }
+$names = $cache->query('SELECT name, price FROM shop.Product')['rows'];   // lists of values
+$deleted = $cache->executeStatement('DELETE FROM shop.Product WHERE price = 0');
+```
+
+Ickle queries need values stored as Protobuf, in a cache with the
+`application/x-protostream` encoding. Whole entities come back as their
+Protobuf bytes; projections come back as PHP values. `hit_count` is the
+number of matches, of which `rows` holds the requested page.
+
+### Large values and server tasks
+
+```php
+$cache->putStream('video', (function () use ($file) {
+    while (!feof($file)) { yield fread($file, 65536); }
+})());
+$cache->getStream('video', function (string $chunk) use ($out) { fwrite($out, $chunk); });
+```
+
+`putStream` stores the chunks an iterable yields, as they come, and
+stores nothing if the iterable throws. `getStream` hands the value to a
+callback in chunks and returns whether the key exists. Both need
+Infinispan 15.1 or newer.
+
+`$cache->execute('task-name', ['param' => 'value'])` runs a task
+deployed on the server and returns its result as a string.
+
 ### Exceptions
 
 Every failure throws a subclass of `Infinispan\Exception`:
@@ -178,10 +250,8 @@ workflow live in
 
 ## Not in this version
 
-Multimap, transactions, server-side iteration, remote query, streaming,
-remote tasks, OAUTHBEARER and multi-cluster failover come next (ADR
-0032, phase 2). Listeners and near caching need their own design first
-(phase 3). The Laravel and Symfony integrations are separate Composer
+Listeners and near caching need their own design first (ADR 0032,
+phase 3). The Laravel and Symfony integrations are separate Composer
 packages: `marciopaiva/infinispan-laravel` and
 `marciopaiva/infinispan-symfony`.
 
