@@ -1,5 +1,10 @@
 # infinispan: a PHP extension for Infinispan
 
+[![PHP extension](https://img.shields.io/github/v/release/marciopaiva/infinispan-php.svg?label=PHP%20extension)](https://github.com/marciopaiva/infinispan-php/releases)
+[![PHP](https://img.shields.io/packagist/dependency-v/marciopaiva/infinispan-php/php.svg)](https://packagist.org/packages/marciopaiva/infinispan-php)
+[![CI](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](../README.md#license)
+
 A PHP extension that talks to [Infinispan](https://infinispan.org) and
 Red Hat Data Grid over Hot Rod, their binary protocol. It is built in
 Rust on [`hotrod-protocol`](../hotrod-protocol), the client in this
@@ -7,8 +12,10 @@ repository, with [`ext-php-rs`](https://github.com/davidcole1340/ext-php-rs).
 The design is recorded in
 [ADR 0031](../docs/adr/0031-php-extension-design.md).
 
-**Status: 0.3, pre-release.** The API is small on purpose and may still
-change. There are no prebuilt binaries yet.
+**Status: 0.5, pre-release.** It covers the Rust client's features,
+apart from server-side listener filters and converters (ADRs 0032 and
+0033). The API may still change before 1.0. Prebuilt binaries install
+with PIE (see [Install with PIE](#install-with-pie)).
 
 ## What it does
 

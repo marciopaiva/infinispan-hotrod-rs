@@ -9,6 +9,9 @@ early PHP extension that exposes it to PHP userland.
 [![docs.rs](https://docs.rs/hotrod-protocol/badge.svg)](https://docs.rs/hotrod-protocol)
 [![Downloads](https://img.shields.io/crates/d/hotrod-protocol.svg)](https://crates.io/crates/hotrod-protocol)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![Security audit](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/audit.yml/badge.svg)](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/audit.yml)
+[![MSRV](https://img.shields.io/crates/msrv/hotrod-protocol.svg)](https://crates.io/crates/hotrod-protocol)
+[![PHP extension](https://img.shields.io/github/v/release/marciopaiva/infinispan-php.svg?label=PHP%20extension)](https://github.com/marciopaiva/infinispan-php/releases)
 
 [Supported servers](#supported-servers) | [Install](#install) | [Quick start](#quick-start) | [Status](#status) |
 [Feature matrix](#feature-matrix) | [Known limitations](#known-limitations) |
