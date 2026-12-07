@@ -37,9 +37,9 @@ statistics and tracing
 Every theme below is now done as well: typed serialization and
 remote query, remote administration, distributed counters, multimap
 cache, multi-cluster failover and transactions. The PHP bridge is
-still open; it is its own, separate layer (`php-ext/`), not tracked
-by the themes
-below.
+done too: the `infinispan` extension (`php-ext/`, ADRs 0031 to 0033)
+exposes all of it apart from server-side listener filters and
+converters, and the framework integrations below build on it.
 
 ## The structural change that gated the rest (done, #77)
 
@@ -320,28 +320,39 @@ of them actually costing something, rather than preemptively.
 ## PHP: not just a wrapper
 
 The PHP bridge is where this project can be more than "one more Hot Rod
-client." The recommendation is to design it around three integrations
+client." The recommendation was to design it around three integrations
 that make it easy to adopt inside existing PHP frameworks, rather than
-mirroring the Rust API method by method:
+mirroring the Rust API method by method. All three are done, in two
+Composer packages that sit on the extension:
 
-* A `Psr\SimpleCache\CacheInterface` (PSR-16) implementation, so any
-  library or framework that already speaks PSR-16 works against
-  Infinispan with no glue code.
-* A Symfony Cache adapter, since Symfony's cache pool interface is a
-  common integration point in that ecosystem.
-* A PHP session handler (`session_set_save_handler`), which turns
-  Infinispan into a distributed session store for PHP-FPM deployments
-  without a separate Redis dependency. TTL maps directly onto the
-  existing `Expiration`/lifespan support.
+* ~~A `Psr\SimpleCache\CacheInterface` (PSR-16) implementation~~
+  (done). It ships in
+  [`marciopaiva/infinispan-laravel`](https://github.com/marciopaiva/infinispan-laravel)
+  and works outside a Laravel application, though installing it pulls
+  in Laravel's cache components. A package of its own, with no framework
+  dependency, is still an option if people ask for one.
+* ~~A Symfony Cache adapter~~ (done), in
+  [`marciopaiva/infinispan-symfony`](https://github.com/marciopaiva/infinispan-symfony),
+  with a session handler, a lock store and a bundle that wires them.
+* ~~A PHP session handler~~ (done), as the Laravel session driver and
+  the Symfony session handler. Both map the session lifetime onto the
+  entry's lifespan. A bare `session_set_save_handler` handler for
+  applications without a framework is not written yet.
+
+The extension also brought the rest of the client to PHP: listeners as
+a blocking poll and a near cache that drains its invalidations before
+every read (ADR 0033), plus transactions, iteration, streaming, query,
+counters and multimaps (ADR 0032). Prebuilt binaries install with PIE
+on Linux. macOS and Windows binaries are open.
 
 Async Rust does not need to become async PHP: the extension can run
 Tokio internally while exposing a synchronous PHP API, the same way any
 other PHP extension hides its own I/O model. `getAsync`-style APIs are
 explicitly out of scope for the first PHP milestone.
 
-This comes after every theme above: building it against transport,
-event and serialization layers that are still moving would mean redoing
-it.
+It came after every theme above on purpose: building it against
+transport, event and serialization layers that were still moving would
+have meant redoing it.
 
 ## Guiding principles
 
