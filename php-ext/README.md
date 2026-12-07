@@ -12,7 +12,7 @@ repository, with [`ext-php-rs`](https://github.com/davidcole1340/ext-php-rs).
 The design is recorded in
 [ADR 0031](../docs/adr/0031-php-extension-design.md).
 
-**Status: 0.5, pre-release.** It covers the Rust client's features,
+**Status: pre-release.** It covers the Rust client's features,
 apart from server-side listener filters and converters (ADRs 0032 and
 0033). The API may still change before 1.0. Prebuilt binaries install
 with PIE (see [Install with PIE](#install-with-pie)).
