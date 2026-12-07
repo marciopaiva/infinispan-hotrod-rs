@@ -20,7 +20,7 @@ A pure Rust client for the Hot Rod binary wire protocol used by
 
 ## Status
 
-`hotrod-protocol` is at 0.9.1 and implements nearly all of the official
+`hotrod-protocol` implements nearly all of the official
 Java client's feature set: the core cache API, cluster-aware routing,
 TLS, client listeners, near caching, transactions, distributed
 counters, multimap caches, remote query, remote task execution and
@@ -35,7 +35,7 @@ The public API is pre-1.0: a minor version bump may still break it.
 See [the API stability policy](docs/adr/0027-api-stability-policy.md)
 for exactly what that promise covers.
 
-The PHP extension (`php-ext/`) is at 0.5, pre-release. It covers the
+The PHP extension (`php-ext/`) is a pre-release. It covers the
 features above apart from server-side listener filters and converters,
 and installs with [PIE](https://github.com/php/pie) from prebuilt
 binaries. The [feature matrix](#feature-matrix) has a column for it,
