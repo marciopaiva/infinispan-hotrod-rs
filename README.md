@@ -1,8 +1,8 @@
 # infinispan-hotrod-rs
 
 A pure Rust client for the Hot Rod binary wire protocol used by
-[Infinispan](https://infinispan.org) and Red Hat Data Grid, plus an
-early PHP extension that exposes it to PHP userland.
+[Infinispan](https://infinispan.org) and Red Hat Data Grid, plus the
+`infinispan` PHP extension built on it.
 
 [![CI](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/hotrod-protocol.svg)](https://crates.io/crates/hotrod-protocol)
@@ -35,10 +35,15 @@ The public API is pre-1.0: a minor version bump may still break it.
 See [the API stability policy](docs/adr/0027-api-stability-policy.md)
 for exactly what that promise covers.
 
-The PHP extension (`php-ext/`) is at its first, pre-release version: a
-small cache API, built from source. See
-[`php-ext/README.md`](php-ext/README.md). Every claim above is about
-`hotrod-protocol` alone.
+The PHP extension (`php-ext/`) is at 0.5, pre-release. It covers the
+features above apart from server-side listener filters and converters,
+and installs with [PIE](https://github.com/php/pie) from prebuilt
+binaries. The [feature matrix](#feature-matrix) has a column for it,
+and [`php-ext/README.md`](php-ext/README.md) has the details. The
+Laravel and Symfony integrations are the Composer packages
+[`marciopaiva/infinispan-laravel`](https://github.com/marciopaiva/infinispan-laravel)
+and
+[`marciopaiva/infinispan-symfony`](https://github.com/marciopaiva/infinispan-symfony).
 
 ## Supported servers
 
@@ -106,48 +111,55 @@ typed values and remote query among them, are in
 
 ## Feature matrix
 
-The table keeps two things apart that a single yes/no column tends to
-blur: whether a feature has a public API at all (`hotrod-protocol`),
-and whether that API has been exercised against a real Infinispan
-server rather than only the fake-server harness the rest of the unit
-tests use.
+The table keeps apart three things that a single yes/no column tends
+to blur: whether a feature has a public API at all (`hotrod-protocol`),
+whether that API has been exercised against a real Infinispan server
+rather than only the fake-server harness the rest of the unit tests
+use, and whether the PHP extension exposes it.
 
-| Feature | Java client | `hotrod-protocol` | Validated against a real server |
-| --- | --- | --- | --- |
-| Core operations (get, put, remove, putIfAbsent, replace, versioned variants) | Yes | Yes | Yes |
-| Bulk operations (getAll, putAll) | Yes | Yes | Yes |
-| containsKey, ping, size, clear, stats | Yes | Yes | Yes |
-| Full entry metadata (creation, last used, lifespan, max idle) | Yes | Yes | No (fake-server tests only so far) |
-| Authentication: PLAIN, SCRAM-SHA-512, DIGEST-SHA-256, OAUTHBEARER | Yes | Yes | Partial (PLAIN, SCRAM-SHA-512 and DIGEST-SHA-256 are; OAUTHBEARER has no OAuth provider in the CI fixture yet, so it is fake-server tested only) |
-| Authentication: GSSAPI | Yes | No ([#9](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/9)) | n/a |
-| TLS and mutual TLS | Yes | Yes | Yes |
-| Cluster topology tracking, hash-aware routing | Yes | Yes | Yes |
-| Configurable retry policy, per-node circuit breaker | Yes | Yes | No (no live test injects a mid-operation node failure yet; the ambiguous-execution-on-retry semantics in `docs/adr/0011-retry-policy-and-node-health.md` are documented, not failure-tested against a real server) |
-| Client listeners (cache events) | Yes | Yes | Yes |
-| Near caching | Yes | Yes | Yes |
-| Transactions | Yes | Yes (`NON_XA`, one-phase commit only; real XA and recovery not yet implemented) | Yes |
-| Multimap cache | Yes | Yes | Yes |
-| Counters | Yes | Yes (not hash-routed by counter name like the Java client; always goes to the seed; value-change listeners supported) | Yes |
-| Typed values (`Marshaller` trait, `TypedCache`) | Yes | Yes (bytes/UTF-8 built in; bring your own format otherwise; also covers remote query and multimap cache) | Yes |
-| Remote query (Protobuf / Ickle) | Yes | Yes (entities/projections as bytes or scalars; `execute_statement` for DELETE/UPDATE; `stream` pages through large result sets instead of buffering) | Partial (the request/response path is, but only with zero matching rows: this crate has no Protobuf marshaller of its own to store a real entity with, see `docs/adr/0013-remote-query.md`) |
-| Remote task execution | Yes | Yes (`execute`/`execute_near`; params and result are raw bytes, no typed wrapper yet) | No (the CI server image has no script engine to deploy a task with, confirmed empirically and documented in `docs/adr/0025-remote-task-execution.md`) |
-| Streaming for large values | Yes | Yes (needs Infinispan 15.1 or newer) | Yes |
-| Server-side iteration | Yes | Yes | Yes |
-| Client statistics | Yes | Yes | Yes |
-| Tracing: local spans (via the `tracing` crate) | No | Yes | n/a (local-only, nothing server-side to validate against) |
-| Tracing: trace-context propagation to the server | Yes | No ([#54](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/54)) | n/a |
-| Remote administration (create/remove/list caches, reindex, index schema, config attribute, alias, templates) | Yes | Yes (assigning a new alias fails on Infinispan 15.2.6 and newer, a server regression, see [ADR 0028](docs/adr/0028-supported-server-versions.md)) | Yes |
-| Multi-cluster failover | Yes | Yes (plus proactive switch-back once an abandoned cluster recovers, and per-cluster auth/TLS overrides) | Partial (a manual switch between clusters is; automatic failover triggered by a live connection failure is covered by a fake-server unit test only, not yet by a live one) |
-| PHP extension | n/a | Partial (0.5, pre-release: everything but server-side listener filters and converters; see [`php-ext/README.md`](php-ext/README.md)) | Yes (PHP 8.3, CLI fork and a PHP-FPM pool) |
+| Feature | Java client | `hotrod-protocol` | Validated against a real server | PHP extension |
+| --- | --- | --- | --- | --- |
+| Core operations (get, put, remove, putIfAbsent, replace, versioned variants) | Yes | Yes | Yes | Yes |
+| Bulk operations (getAll, putAll) | Yes | Yes | Yes | Yes (`getMultiple`, `putMultiple`) |
+| containsKey, ping, size, clear, stats | Yes | Yes | Yes | Yes |
+| Full entry metadata (creation, last used, lifespan, max idle) | Yes | Yes | No (fake-server tests only so far) | Yes (`getWithMetadata`) |
+| Authentication: PLAIN, SCRAM-SHA-512, DIGEST-SHA-256, OAUTHBEARER | Yes | Yes | Partial (PLAIN, SCRAM-SHA-512 and DIGEST-SHA-256 are; OAUTHBEARER has no OAuth provider in the CI fixture yet, so it is fake-server tested only) | Yes (`sasl_mechanism` and `oauth_token` options; the live tests use SCRAM-SHA-512 only) |
+| Authentication: GSSAPI | Yes | No ([#9](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/9)) | n/a | No |
+| TLS and mutual TLS | Yes | Yes | Yes | Yes (`tls` option) |
+| Cluster topology tracking, hash-aware routing | Yes | Yes | Yes | Yes (the client's own routing) |
+| Configurable retry policy, per-node circuit breaker | Yes | Yes | No (no live test injects a mid-operation node failure yet; the ambiguous-execution-on-retry semantics in `docs/adr/0011-retry-policy-and-node-health.md` are documented, not failure-tested against a real server) | Yes (`max_retries` and `server_failure_timeout` options) |
+| Client listeners (cache events) | Yes | Yes | Yes | Yes (`Cache::listen`, a blocking poll; no server-side filters or converters, see ADR 0033) |
+| Near caching | Yes | Yes | Yes | Yes (`Client::nearCache`, drained before every read, see ADR 0033) |
+| Transactions | Yes | Yes (`NON_XA`, one-phase commit only; real XA and recovery not yet implemented) | Yes | Yes (`Cache::transaction`, scoped to a callable) |
+| Multimap cache | Yes | Yes | Yes | Yes |
+| Counters | Yes | Yes (not hash-routed by counter name like the Java client; always goes to the seed; value-change listeners supported) | Yes | Yes (with listeners) |
+| Typed values (`Marshaller` trait, `TypedCache`) | Yes | Yes (bytes/UTF-8 built in; bring your own format otherwise; also covers remote query and multimap cache) | Yes | n/a (keys and values are PHP strings; the framework packages serialize) |
+| Remote query (Protobuf / Ickle) | Yes | Yes (entities/projections as bytes or scalars; `execute_statement` for DELETE/UPDATE; `stream` pages through large result sets instead of buffering) | Partial (the request/response path is, but only with zero matching rows: this crate has no Protobuf marshaller of its own to store a real entity with, see `docs/adr/0013-remote-query.md`) | Yes (`query`, `executeStatement`, `registerProtoSchema`; paged with offset and limit, no `stream`) |
+| Remote task execution | Yes | Yes (`execute`/`execute_near`; params and result are raw bytes, no typed wrapper yet) | No (the CI server image has no script engine to deploy a task with, confirmed empirically and documented in `docs/adr/0025-remote-task-execution.md`) | Yes (`Cache::execute`) |
+| Streaming for large values | Yes | Yes (needs Infinispan 15.1 or newer) | Yes | Yes (`getStream`, `putStream`) |
+| Server-side iteration | Yes | Yes | Yes | Yes (`Cache::iterate`, an `\Iterator`) |
+| Client statistics | Yes | Yes | Yes | Yes (`clientStatistics`, `poolStatistics`) |
+| Tracing: local spans (via the `tracing` crate) | No | Yes | n/a (local-only, nothing server-side to validate against) | No |
+| Tracing: trace-context propagation to the server | Yes | No ([#54](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/54)) | n/a | No |
+| Remote administration (create/remove/list caches, reindex, index schema, config attribute, alias, templates) | Yes | Yes (assigning a new alias fails on Infinispan 15.2.6 and newer, a server regression, see [ADR 0028](docs/adr/0028-supported-server-versions.md)) | Yes | Partial (no config attribute update and no alias assignment) |
+| Multi-cluster failover | Yes | Yes (plus proactive switch-back once an abandoned cluster recovers, and per-cluster auth/TLS overrides) | Partial (a manual switch between clusters is; automatic failover triggered by a live connection failure is covered by a fake-server unit test only, not yet by a live one) | Yes (`clusters` option, automatic failover only) |
 
 "Validated" means there is a test under
 `hotrod-protocol/tests/live_server.rs`, gated behind `#[ignore]` and
 run in CI against a real server (`.github/workflows/ci.yml`), that
 puts that specific feature through its paces. "Partial" means some
 paths are covered that way and others are not, explained in the row's
-own notes. Neither column is a claim of production readiness on its
-own: a row's notes carry the limitations that still apply even where a
-feature is implemented and validated.
+own notes. No column is a claim of production readiness on its own: a
+row's notes carry the limitations that still apply even where a feature
+is implemented and validated.
+
+The PHP column says whether the extension exposes a feature. Its own
+live tests (`php-ext/tests/phpt`, plus a CLI fork test and a PHP-FPM
+pool) run in CI on PHP 8.3 against a single Infinispan server. They
+cover the PHP API of each row, except what needs more than one plain
+node (TLS, cluster routing, retries and multi-cluster failover) and the
+index and template administration calls. Those paths run the Rust
+client's own code, so the "Validated" column applies to them.
 
 ## Known limitations
 
@@ -170,8 +182,10 @@ feature is implemented and validated.
   rows, remote task execution, the retry policy under a live
   mid-operation node failure, and automatic multi-cluster failover.
   See the matching rows' notes in the [feature matrix](#feature-matrix).
-- The PHP extension covers only the basic cache operations, and is
-  built from source until prebuilt binaries ship (ADR 0031).
+- The PHP extension leaves out server-side listener filters and
+  converters, two administration calls (configuration attribute update
+  and alias assignment) and tracing. Its prebuilt binaries are for Linux
+  only.
 
 ## Layout
 

@@ -304,7 +304,8 @@ workflow live in
 ## Not in this version
 
 Server-side listener filters and converters, which need Java code
-deployed on the server. The Laravel and Symfony integrations are separate Composer
+deployed on the server. Two administration calls, updating a cache's
+configuration attribute and assigning an alias. Tracing. The Laravel and Symfony integrations are separate Composer
 packages: `marciopaiva/infinispan-laravel` and
 `marciopaiva/infinispan-symfony`.
 
