@@ -9,6 +9,19 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-08
+
+### Fixed
+
+Both only on Infinispan 16, which CI now covers for the extension. The
+fixes are in `hotrod-protocol` 0.9.2.
+
+- `Cache::listen(existing: true)` threw an `Infinispan\Exception`
+  (unexpected opcode) on a cache with entries: Infinispan 16 sends the
+  existing entries before it confirms the listener.
+- `Cache::executeStatement()` with parameters threw a `ServerException`
+  saying the parameter was not set.
+
 ## [0.5.2] - 2026-12-06
 
 ### Fixed
