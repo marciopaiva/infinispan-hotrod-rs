@@ -119,13 +119,15 @@ jobs:
         run: ci/infinispan/setup.sh
 
       # run-tests.php writes next to itself, so it runs from a copy.
-      # Only the streaming test may
+      # Without --no-progress and --no-color each result line starts with
+      # a progress prefix or a color code, and a skip check anchored at
+      # the start of the line never matches. Only the streaming test may
       # skip, and only on a server that predates streaming.
       - name: PHP tests
         run: |
           cp "$(php-config --extension-dir)/build/run-tests.php" "$RUNNER_TEMP/" 2>/dev/null \
             || cp /usr/lib/php/*/build/run-tests.php "$RUNNER_TEMP/"
-          php "$RUNNER_TEMP/run-tests.php" -q --show-diff \
+          php "$RUNNER_TEMP/run-tests.php" -q --no-progress --no-color --show-diff \
             -d extension=$PWD/target/release/libinfinispan.so php-ext/tests/phpt \
             | tee "$RUNNER_TEMP/phpt.txt"
           grep -q "Tests failed    :     0" "$RUNNER_TEMP/phpt.txt"
