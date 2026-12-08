@@ -285,8 +285,9 @@ Every failure throws a subclass of `Infinispan\Exception`:
 `ServerException`, `CounterOutOfBoundsException` or
 `CounterNotFoundException`. A bad argument throws `ValueError`.
 
-`infinispan_process_info()` reports what the current process holds
-(its runtime, persistent clients and connection count), and
+`infinispan_process_info()` reports what the current PHP thread holds
+(its runtime, persistent clients and connection count, and a `thread`
+number that tells FrankenPHP's threads apart), and
 `$client->poolStatistics()` lists its connection pools (`address`,
 `cache`, `idle`, `checked_out`, `max`), for diagnostics.
 

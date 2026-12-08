@@ -269,9 +269,22 @@ pub(crate) fn block_on<T>(
     })
 }
 
+/// A number for the calling thread, unique within the process: 1 for
+/// the first thread that asks, then 2, and so on. `ThreadId` has no
+/// stable integer form, and PHP code only needs to tell threads apart.
+pub(crate) fn thread_number() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    thread_local! {
+        static NUMBER: u64 = NEXT.fetch_add(1, Ordering::Relaxed);
+    }
+    NUMBER.with(|number| *number)
+}
+
 /// What this thread holds, for `infinispan_process_info()`.
 pub(crate) struct Info {
     pub(crate) pid: u32,
+    pub(crate) thread: u64,
     pub(crate) runtime_pid: Option<u32>,
     pub(crate) clients: usize,
     pub(crate) connects: u64,
@@ -283,12 +296,14 @@ pub(crate) fn info() -> PhpResult<Info> {
         Ok(match state.as_ref().filter(|process| process.pid == pid) {
             Some(process) => Info {
                 pid,
+                thread: thread_number(),
                 runtime_pid: Some(process.pid),
                 clients: process.clients.len(),
                 connects: process.connects,
             },
             None => Info {
                 pid,
+                thread: thread_number(),
                 runtime_pid: None,
                 clients: 0,
                 connects: 0,

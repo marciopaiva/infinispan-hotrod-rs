@@ -650,16 +650,19 @@ impl Cache {
     }
 }
 
-/// What this process holds: its process ID, the process its runtime was
-/// built in (`null` before the first call), how many persistent clients
-/// it keeps and how many times it connected. Meant for diagnostics, and
-/// for checking that a PHP-FPM worker connects once, not per request.
+/// What the calling PHP thread holds: the process ID, a number for the
+/// thread (always 1 on a non-thread-safe PHP), the process its runtime
+/// was built in (`null` before the first call), how many persistent
+/// clients it keeps and how many times it connected. Meant for
+/// diagnostics, and for checking that a PHP-FPM worker or a FrankenPHP
+/// thread connects once, not per request.
 #[php_function]
 pub fn infinispan_process_info() -> PhpResult<ZBox<ZendHashTable>> {
     let info = process::info()?;
     let mut result = ZendHashTable::new();
     let mut fill = || -> ext_php_rs::error::Result<()> {
         result.insert("pid", i64::from(info.pid))?;
+        result.insert("thread", info.thread as i64)?;
         result.insert("runtime_pid", info.runtime_pid.map(i64::from))?;
         result.insert("clients", info.clients as i64)?;
         result.insert("connects", info.connects as i64)?;
