@@ -77,8 +77,7 @@ foreach ($classes as $name) {
             continue;
         }
         // ext-php-rs gives a class with no PHP constructor one that takes
-        // nothing and throws; the stub leaves it out. The exception
-        // classes get one too, which is a bug (#192), not a signature.
+        // nothing and throws; the stub leaves it out.
         if ($method->isConstructor() && $method->getNumberOfParameters() === 0
             && !$method->hasReturnType() && $method->isInternal()) {
             continue;

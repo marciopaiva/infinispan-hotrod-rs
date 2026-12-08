@@ -9,6 +9,14 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Fixed
+
+- The exception classes could not be constructed from PHP: `new
+  Infinispan\ConnectionException('down')` threw "You cannot instantiate
+  this class from PHP". They now keep `\Exception::__construct`, so a
+  test can throw them and a subclass can call `parent::__construct()`
+  (#192).
+
 ## [0.5.3] - 2026-12-08
 
 ### Fixed

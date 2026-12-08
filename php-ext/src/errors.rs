@@ -72,9 +72,14 @@ pub(crate) fn invalid(message: impl Into<String>) -> PhpException {
 
 /// The base class: catching it catches every failure this extension
 /// reports, except a `ValueError` for a bad argument.
+///
+/// The exception classes declare no constructor, so they keep
+/// `\Exception::__construct` and application code can throw them too,
+/// to simulate a failure in a test, for example (#192).
 #[php_class]
 #[php(name = "Infinispan\\Exception")]
 #[php(extends(ce = ce::exception, stub = "\\Exception"))]
+#[php(no_constructor)]
 #[derive(Default)]
 pub struct InfinispanException;
 
@@ -82,6 +87,7 @@ pub struct InfinispanException;
 #[php_class]
 #[php(name = "Infinispan\\ConnectionException")]
 #[php(extends(InfinispanException))]
+#[php(no_constructor)]
 #[derive(Default)]
 pub struct ConnectionException;
 
@@ -90,6 +96,7 @@ pub struct ConnectionException;
 #[php_class]
 #[php(name = "Infinispan\\TimeoutException")]
 #[php(extends(InfinispanException))]
+#[php(no_constructor)]
 #[derive(Default)]
 pub struct TimeoutException;
 
@@ -97,6 +104,7 @@ pub struct TimeoutException;
 #[php_class]
 #[php(name = "Infinispan\\AuthenticationException")]
 #[php(extends(InfinispanException))]
+#[php(no_constructor)]
 #[derive(Default)]
 pub struct AuthenticationException;
 
@@ -104,6 +112,7 @@ pub struct AuthenticationException;
 #[php_class]
 #[php(name = "Infinispan\\ServerException")]
 #[php(extends(InfinispanException))]
+#[php(no_constructor)]
 #[derive(Default)]
 pub struct ServerException;
 
@@ -111,6 +120,7 @@ pub struct ServerException;
 #[php_class]
 #[php(name = "Infinispan\\CounterOutOfBoundsException")]
 #[php(extends(InfinispanException))]
+#[php(no_constructor)]
 #[derive(Default)]
 pub struct CounterOutOfBoundsException;
 
@@ -118,6 +128,7 @@ pub struct CounterOutOfBoundsException;
 #[php_class]
 #[php(name = "Infinispan\\CounterNotFoundException")]
 #[php(extends(InfinispanException))]
+#[php(no_constructor)]
 #[derive(Default)]
 pub struct CounterNotFoundException;
 
