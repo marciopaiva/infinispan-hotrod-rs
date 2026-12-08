@@ -21,7 +21,7 @@ pub(crate) fn get(
     on_chunk: ZendCallable,
     batch: u32,
 ) -> PhpResult<bool> {
-    let opened_in = process::pid();
+    let opened_in = process::Owner::here();
     let Some(mut stream) =
         process::block_on(
             opened_in,
@@ -51,7 +51,7 @@ pub(crate) fn put(
     mut chunks: Iterable,
     lifespan: Expiration,
 ) -> PhpResult<()> {
-    let opened_in = process::pid();
+    let opened_in = process::Owner::here();
     let mut stream = process::block_on(opened_in, async move {
         cache
             .put_stream(&key, lifespan, Expiration::Default, CHUNK)

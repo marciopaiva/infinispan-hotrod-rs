@@ -18,7 +18,7 @@ use crate::process;
 #[php_class]
 #[php(name = "Infinispan\\Transaction")]
 pub struct Transaction {
-    opened_in: u32,
+    opened_in: process::Owner,
     /// Shared with `run`, which takes it back when the callable returns,
     /// so a `$tx` kept past the callable finds it gone.
     inner: Arc<Mutex<Option<hotrod_protocol::Transaction>>>,
@@ -76,7 +76,7 @@ impl Transaction {
 pub(crate) fn run(cache: RemoteCache, body: ZendCallable) -> PhpResult<bool> {
     let slot: Slot = Arc::new(Mutex::new(Some(cache.begin_transaction())));
     let handle: Zval = Transaction {
-        opened_in: process::pid(),
+        opened_in: process::Owner::here(),
         inner: Arc::clone(&slot),
     }
     .into_zval(false)
@@ -89,7 +89,7 @@ pub(crate) fn run(cache: RemoteCache, body: ZendCallable) -> PhpResult<bool> {
         Err(_) => Ok(false),
         Ok(_) => {
             let tx = tx.ok_or_else(over)?;
-            process::block_on(process::pid(), async move {
+            process::block_on(process::Owner::here(), async move {
                 match tx.commit().await {
                     Ok(()) => Ok(true),
                     Err(Error::TransactionRolledBack) => Ok(false),

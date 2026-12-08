@@ -9,6 +9,17 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Changed
+
+- The runtime, the persistent clients and the near caches live in the
+  module's globals instead of a process-wide lock: one set per process
+  on non-thread-safe PHP, as before, and one per PHP thread on a
+  thread-safe build, which this prepares for (ADR 0034, step 1 of #186).
+  Iterators, listeners, streams and transactions record the process and
+  the thread that opened them. When PHP shuts the module down, the
+  connections are now closed, except in a process that inherited them
+  through a fork, which still leaks them.
+
 ## [0.5.4] - 2026-12-08
 
 ### Fixed

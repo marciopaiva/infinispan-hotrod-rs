@@ -19,7 +19,7 @@ pub struct CacheIterator {
     pub(crate) settings: Settings,
     pub(crate) cache: String,
     pub(crate) batch: u32,
-    pub(crate) opened_in: u32,
+    pub(crate) opened_in: process::Owner,
     pub(crate) cursor: Option<Cursor>,
     pub(crate) current: Option<(Vec<u8>, Vec<u8>)>,
 }
@@ -63,7 +63,7 @@ impl CacheIterator {
                 })
                 .await
         })?;
-        self.opened_in = process::pid();
+        self.opened_in = process::Owner::here();
         self.cursor = Some(cursor);
         self.advance()
     }
