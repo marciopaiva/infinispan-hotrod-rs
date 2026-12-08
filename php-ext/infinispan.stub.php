@@ -211,6 +211,6 @@ class Cache
 }
 
 namespace {
-    /** @return array{pid: int, runtime_pid: ?int, clients: int, connects: int, max_clients: int} */
+    /** @return array{pid: int, thread: int, runtime_pid: ?int, clients: int, connects: int, max_clients: int} */
     function infinispan_process_info(): array {}
 }

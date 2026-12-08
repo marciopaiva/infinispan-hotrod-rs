@@ -163,6 +163,30 @@ jobs:
         if: failure()
         run: docker logs infinispan-live-test 2>&1 | tail -100
 
+  # Thread-safe PHP (ADR 0034, step 2): the extension built against the
+  # ZTS PHP of the FrankenPHP image, the .phpt suite, and FrankenPHP
+  # serving concurrent requests in worker and classic mode.
+  php-ext-zts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    name: php-ext (ZTS, FrankenPHP, Infinispan 16.3)
+    env:
+      INFINISPAN_VERSION: "16.3"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start Infinispan
+        run: ci/infinispan/setup.sh
+
+      - name: Build and test on thread-safe PHP
+        run: |
+          docker run --rm --network host -v "$PWD:/src" -w /src -e INFINISPAN_VERSION \
+            dunglas/frankenphp:1.14.1-php8.5-trixie sh php-ext/tests/zts/run.sh
+
+      - name: Infinispan logs on failure
+        if: failure()
+        run: docker logs infinispan-live-test 2>&1 | tail -100
+
   live-test:
     needs: test
     runs-on: ubuntu-latest

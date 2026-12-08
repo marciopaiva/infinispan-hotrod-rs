@@ -9,6 +9,12 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Added
+
+- `infinispan_process_info()` returns a `thread` key: a number for the
+  calling PHP thread, unique within the process. The other keys describe
+  that thread's state, which on non-thread-safe PHP is the process's.
+
 ### Changed
 
 - The runtime, the persistent clients and the near caches live in the
