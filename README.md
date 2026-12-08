@@ -155,7 +155,8 @@ is implemented and validated.
 
 The PHP column says whether the extension exposes a feature. Its own
 live tests (`php-ext/tests/phpt`, plus a CLI fork test and a PHP-FPM
-pool) run in CI on PHP 8.3 against a single Infinispan server. They
+pool) run in CI on PHP 8.2 to 8.5, each against a single Infinispan
+server of a different series from 15.0 to 16.3. They
 cover the PHP API of each row, except what needs more than one plain
 node (TLS, cluster routing, retries and multi-cluster failover) and the
 index and template administration calls. Those paths run the Rust

@@ -61,22 +61,50 @@ jobs:
           package: hotrod-protocol
 
   # The PHP extension (ADR 0031): lint and unit tests, then .phpt tests,
-  # a forking CLI script and a PHP-FPM pool against a real server.
+  # a forking CLI script and a PHP-FPM pool against a real server. Each
+  # supported PHP version runs once, paired with a different server
+  # series (docs/adr/0028-supported-server-versions.md), so the matrix
+  # covers both ranges without running every combination.
   php-ext:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: "8.2"
+            infinispan: "15.0"
+          - php: "8.3"
+            infinispan: "15.1"
+          - php: "8.4"
+            infinispan: "16.0"
+          - php: "8.5"
+            infinispan: "16.3"
+    name: php-ext (PHP ${{ matrix.php }}, Infinispan ${{ matrix.infinispan }})
+    env:
+      INFINISPAN_VERSION: ${{ matrix.infinispan }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install PHP 8.3, FPM, a FastCGI client and clang
+      # The runner image ships one PHP; the others come from the
+      # ondrej/php archive. The alternatives make php, php-config and
+      # phpize the chosen version, for ext-php-rs and run-tests.php.
+      - name: Install PHP ${{ matrix.php }}, FPM, a FastCGI client and clang
         run: |
+          sudo add-apt-repository -y ppa:ondrej/php
           sudo apt-get update -qq
-          sudo apt-get install -y -qq php8.3-cli php8.3-dev php8.3-fpm libfcgi-bin clang libclang-dev
+          sudo apt-get install -y -qq php${{ matrix.php }}-cli php${{ matrix.php }}-dev php${{ matrix.php }}-fpm libfcgi-bin clang libclang-dev
+          for tool in php php-config phpize; do
+            sudo update-alternatives --set $tool /usr/bin/$tool${{ matrix.php }}
+          done
+          php -v
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: php${{ matrix.php }}
 
       - name: Clippy
         run: cargo clippy -p infinispan --all-targets -- -D warnings
@@ -91,6 +119,8 @@ jobs:
         run: ci/infinispan/setup.sh
 
       # run-tests.php writes next to itself, so it runs from a copy.
+      # Only the streaming test may
+      # skip, and only on a server that predates streaming.
       - name: PHP tests
         run: |
           cp "$(php-config --extension-dir)/build/run-tests.php" "$RUNNER_TEMP/" 2>/dev/null \
@@ -99,7 +129,15 @@ jobs:
             -d extension=$PWD/target/release/libinfinispan.so php-ext/tests/phpt \
             | tee "$RUNNER_TEMP/phpt.txt"
           grep -q "Tests failed    :     0" "$RUNNER_TEMP/phpt.txt"
-          ! grep -q "^SKIP" "$RUNNER_TEMP/phpt.txt"
+          expected=""
+          if [ "$INFINISPAN_VERSION" = "15.0" ]; then
+            expected="SKIP Live: streaming a large value"
+          fi
+          skipped=$(grep "^SKIP" "$RUNNER_TEMP/phpt.txt" | sed 's/ \[.*//' || true)
+          test "$skipped" = "$expected" || {
+            echo "unexpected skips: '$skipped', expected '$expected'" >&2
+            exit 1
+          }
         env:
           INFINISPAN_LIVE: "1"
 
@@ -107,7 +145,7 @@ jobs:
         run: php -d extension=$PWD/target/release/libinfinispan.so php-ext/tests/fork.php
 
       - name: PHP-FPM pool, one connection per worker
-        run: WORKERS=4 REQUESTS=200 php-ext/tests/fpm/run.sh $PWD/target/release/libinfinispan.so
+        run: WORKERS=4 REQUESTS=200 FPM=php-fpm${{ matrix.php }} php-ext/tests/fpm/run.sh $PWD/target/release/libinfinispan.so
 
       - name: Infinispan logs on failure
         if: failure()
