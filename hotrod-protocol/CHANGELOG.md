@@ -14,6 +14,11 @@ versioning follows [Semantic Versioning](https://semver.org/).
   returned first by `next`. Each frame of the registration, rather than
   the whole of it, is bounded by the timeout, since a large cache's
   current state can take longer than one round trip (#195).
+- `Query::execute_statement` with named parameters failed on Infinispan
+  16 with "Query parameter ... was not set". The request wrote
+  `hitCountAccuracy` ahead of the parameters, and the server lost them.
+  `QueryRequest` fields now go out in ascending order, as the Java
+  client writes them (#196).
 
 ## [0.9.1] - 2026-12-06
 
