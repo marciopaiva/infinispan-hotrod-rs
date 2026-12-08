@@ -94,7 +94,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq php${{ matrix.php }}-cli php${{ matrix.php }}-dev php${{ matrix.php }}-fpm libfcgi-bin clang libclang-dev
           for tool in php php-config phpize; do
-            sudo update-alternatives --set $tool /usr/bin/$tool${{ matrix.php }}
+            sudo update-alternatives --set $tool /usr/bin/${tool}${{ matrix.php }}
           done
           php -v
 
