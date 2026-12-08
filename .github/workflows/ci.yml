@@ -168,6 +168,7 @@ jobs:
   # serving concurrent requests in worker and classic mode.
   php-ext-zts:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     name: php-ext (ZTS, FrankenPHP, Infinispan 16.3)
     env:
       INFINISPAN_VERSION: "16.3"

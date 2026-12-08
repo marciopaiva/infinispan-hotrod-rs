@@ -64,28 +64,38 @@ http://127.0.0.1:8080 {
 CADDY
 frankenphp run --config "$DIR/Caddyfile" > "$DIR/frankenphp.log" 2>&1 &
 SERVER=$!
+# Every request has a time limit, so a stuck request fails the job with
+# the server log instead of hanging it.
+get() {
+    curl -sS -m 20 "$@" || { echo "request failed: $*" >&2; cat "$DIR/frankenphp.log" >&2; exit 1; }
+}
 for _ in $(seq 1 100); do
-    curl -s -o /dev/null http://127.0.0.1:8080/classic.php && break
+    curl -s -m 2 -o /dev/null http://127.0.0.1:8080/classic.php && break
     sleep 0.1
 done
 
 # Sequential requests: every thread that serves one builds its runtime in
 # this process and connects once, however many requests it serves.
-for _ in $(seq 1 40); do curl -s http://127.0.0.1:8080/worker.php; done > "$DIR/sequential.jsonl"
-for _ in $(seq 1 40); do curl -s http://127.0.0.1:8080/classic.php; done >> "$DIR/sequential.jsonl"
+for _ in $(seq 1 40); do get http://127.0.0.1:8080/worker.php; done > "$DIR/sequential.jsonl"
+for _ in $(seq 1 40); do get http://127.0.0.1:8080/classic.php; done >> "$DIR/sequential.jsonl"
 
 # Concurrent requests that each wait 2 s on Infinispan: on separate
 # threads they overlap. A process-wide lock would make them queue, and
-# four would take 8 s.
+# four would take 8 s. Wait for the requests by PID: a bare wait would
+# also wait for the server, which runs until it is stopped.
 for mode in worker classic; do
-    for _ in 1 2 3 4; do
-        curl -s "http://127.0.0.1:8080/$mode.php?wait=2" > "$DIR/$mode-$_.json" &
+    PIDS=
+    for n in 1 2 3 4; do
+        get "http://127.0.0.1:8080/$mode.php?wait=2" > "$DIR/$mode-$n.json" &
+        PIDS="$PIDS $!"
     done
-    wait
+    for pid in $PIDS; do
+        wait "$pid"
+    done
     cat "$DIR"/$mode-[1-4].json > "$DIR/concurrent-$mode.jsonl"
 done
 
-php -n -d extension=json -r '
+php -n -r '
 $read = fn($f) => array_map(fn($l) => json_decode($l, true), file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES));
 $fail = 0;
 $check = function (array $rows, string $what, int $expected) use (&$fail) {
@@ -119,15 +129,20 @@ exit($fail ? 1 : 0);
 
 # Stopping the server ends every PHP thread, and each closes its
 # connections in gshutdown. It must exit without a crash or a hang.
+# The server is this shell's child, so wait for it, with a watchdog that
+# kills it after 30 s. Polling with kill -0 would also see the zombie it
+# leaves until it is waited for.
 kill -TERM "$SERVER"
+( sleep 30; kill -KILL "$SERVER" 2>/dev/null ) &
+WATCHDOG=$!
 status=0
-timeout 30 sh -c "while kill -0 $SERVER 2>/dev/null; do sleep 0.2; done" || status=$?
-if [ "$status" -ne 0 ]; then
+wait "$SERVER" || status=$?
+kill "$WATCHDOG" 2>/dev/null || true
+if [ "$status" -eq 137 ]; then
     echo "FrankenPHP did not stop within 30 s" >&2
     cat "$DIR/frankenphp.log"
     exit 1
 fi
-wait "$SERVER" || status=$?
 if grep -Eqi "panic|segmentation|fatal" "$DIR/frankenphp.log"; then
     echo "FrankenPHP logged a crash on shutdown (exit status $status):" >&2
     cat "$DIR/frankenphp.log"
