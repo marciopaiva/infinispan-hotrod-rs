@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-08
+
 ### Fixed
 
 - The exception classes could not be constructed from PHP: `new
