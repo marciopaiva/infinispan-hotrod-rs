@@ -2,8 +2,9 @@
 
 ## Status
 
-Proposed. Needs the maintainer's decision before any code (#186, part
-of the plan in #185).
+Accepted. The maintainer approved decisions 1 to 3 as recommended:
+per-thread state in `ModuleGlobals`, one code path for NTS and ZTS, and
+delivery in three steps (#186, part of the plan in #185).
 
 ## Context
 
