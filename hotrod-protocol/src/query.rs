@@ -312,11 +312,11 @@ pub(crate) fn encode_query_request(
         write_int32(&mut buf, max_results);
     }
 
-    if let Some(hit_count_accuracy) = hit_count_accuracy {
-        write_tag(&mut buf, QUERY_REQUEST_HIT_COUNT_ACCURACY, WIRE_TYPE_VARINT);
-        write_int32(&mut buf, hit_count_accuracy);
-    }
-
+    // Fields go out in ascending number order, as the Java client writes
+    // them. Infinispan 16 (protostream 6) loses the named parameters
+    // when `hitCountAccuracy` (7) comes before them (5): a statement,
+    // which always sets it, then failed with "Query parameter ... was
+    // not set" (#196).
     for (name, value) in named_parameters {
         write_tag(
             &mut buf,
@@ -326,6 +326,11 @@ pub(crate) fn encode_query_request(
         let mut param = Vec::new();
         write_named_parameter(&mut param, name, value);
         write_length_delimited(&mut buf, &param);
+    }
+
+    if let Some(hit_count_accuracy) = hit_count_accuracy {
+        write_tag(&mut buf, QUERY_REQUEST_HIT_COUNT_ACCURACY, WIRE_TYPE_VARINT);
+        write_int32(&mut buf, hit_count_accuracy);
     }
 
     buf
@@ -726,6 +731,27 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::wrapped_scalar_bytes;
     use super::*;
+
+    /// A statement sets `hitCountAccuracy` and usually has parameters.
+    /// Infinispan 16 drops the parameters when field 7 comes before
+    /// field 5, so every field must go out in ascending order (#196).
+    #[test]
+    fn query_request_writes_its_fields_in_ascending_order() {
+        let params = [
+            ("name".to_string(), QueryValue::String("x".to_string())),
+            ("age".to_string(), QueryValue::Int32(3)),
+        ];
+        let buf = encode_query_request("DELETE FROM t.W", 0, Some(10), Some(1), &params);
+        let mut pos = 0;
+        let mut numbers = Vec::new();
+        while let Some((number, wire_type)) =
+            crate::protobuf_wire::read_tag(&buf, &mut pos).unwrap()
+        {
+            numbers.push(number);
+            crate::protobuf_wire::skip_field(&buf, &mut pos, wire_type).unwrap();
+        }
+        assert_eq!(numbers, vec![1, 3, 4, 5, 5, 7]);
+    }
 
     #[test]
     fn wrapped_scalar_round_trips_every_query_value_variant() {
