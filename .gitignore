@@ -14,3 +14,11 @@ CLAUDE.md
 
 # PHP extension binaries built by php-ext/ci/build-binary.sh
 /dist/
+
+# run-tests.php output next to each .phpt
+php-ext/tests/phpt/*.diff
+php-ext/tests/phpt/*.exp
+php-ext/tests/phpt/*.log
+php-ext/tests/phpt/*.out
+php-ext/tests/phpt/*.php
+php-ext/tests/phpt/*.sh
