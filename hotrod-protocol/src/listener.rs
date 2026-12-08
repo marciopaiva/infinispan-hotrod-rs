@@ -23,6 +23,7 @@
 //! reconnection is a documented limitation, not an oversight: see the
 //! ADR.
 
+use std::collections::VecDeque;
 use std::io;
 use std::time::Duration;
 
@@ -197,6 +198,9 @@ pub struct CacheListener {
     /// apart from one that never happened. See
     /// `docs/adr/0019-multicluster-listener-and-pool-cleanup.md`.
     generation_rx: watch::Receiver<u64>,
+    /// Events that arrived before the server answered the registration
+    /// (`include_current_state` on Infinispan 16), handed out first.
+    early: VecDeque<CacheEvent>,
 }
 
 impl std::fmt::Debug for CacheListener {
@@ -264,7 +268,7 @@ impl CacheListener {
         body.push(options.raw_data as u8);
         write_vint(&mut body, options.interests.as_vint());
 
-        conn.add_client_listener(&body).await?;
+        let early = conn.add_client_listener(&body, &listener_id).await?;
 
         Ok(Self {
             stream: conn.into_transport(),
@@ -273,6 +277,7 @@ impl CacheListener {
             timeout,
             poisoned: false,
             generation_rx,
+            early,
         })
     }
 
@@ -301,6 +306,9 @@ impl CacheListener {
     /// read alone, rather than busy-looping on an `Err` that would
     /// otherwise resolve again immediately on every repoll.
     pub async fn next(&mut self) -> Option<Result<CacheEvent>> {
+        if let Some(event) = self.early.pop_front() {
+            return Some(Ok(event));
+        }
         let magic = match self.frame_start().await {
             Ok(magic) => magic,
             Err(early) => return early,
@@ -316,6 +324,9 @@ impl CacheListener {
     /// event. Here `wait` only bounds the wait for a frame's first byte;
     /// once it has arrived, the rest of the frame is read in full.
     pub async fn next_timeout(&mut self, wait: Duration) -> Option<Result<Option<CacheEvent>>> {
+        if let Some(event) = self.early.pop_front() {
+            return Some(Ok(Some(event)));
+        }
         let magic = match tokio::time::timeout(wait, self.frame_start()).await {
             Err(_) => return Some(Ok(None)),
             Ok(Ok(magic)) => magic,
@@ -436,7 +447,7 @@ async fn read_event_after_magic<R: AsyncRead + Unpin>(
 
 /// Whether `opcode` is one of the cache events a listener connection
 /// receives, as opposed to a reply to a request sent on it.
-fn is_event_opcode(opcode: u8) -> bool {
+pub(crate) fn is_event_opcode(opcode: u8) -> bool {
     matches!(
         opcode,
         EVENT_CREATED | EVENT_MODIFIED | EVENT_REMOVED | EVENT_EXPIRED
@@ -445,7 +456,7 @@ fn is_event_opcode(opcode: u8) -> bool {
 
 /// The rest of an event frame after its opcode: status, topology marker
 /// and the event body.
-async fn read_event_after_opcode<R: AsyncRead + Unpin>(
+pub(crate) async fn read_event_after_opcode<R: AsyncRead + Unpin>(
     stream: &mut R,
     opcode: u8,
     expected_listener_id: &[u8],
@@ -1245,6 +1256,62 @@ pub(crate) mod tests {
             .close()
             .await
             .expect("close should skip the pending events");
+        server.await.unwrap();
+    }
+
+    /// Infinispan 16 sends a listener's current state before it answers
+    /// the registration (`include_current_state`); 15 answers first.
+    /// Those events must come out of `next`, in order, ahead of the ones
+    /// that follow the reply, instead of failing the registration with
+    /// `UnexpectedOpcode`.
+    #[tokio::test]
+    async fn register_keeps_current_state_events_that_arrive_before_the_reply() {
+        let tcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp_listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = tcp_listener.accept().await.unwrap();
+            let (id, listener_id) = read_listener_id(&mut stream).await;
+            for key in [&b"a"[..], b"b"] {
+                let current = event_frame(0, 0x60, &listener_id, 0, false, key, Some(1));
+                stream.write_all(&current).await.unwrap();
+            }
+            stream
+                .write_all(&response_header(id, 0x26, 0x00))
+                .await
+                .unwrap();
+            let later = event_frame(0, 0x62, &listener_id, 0, false, b"a", None);
+            stream.write_all(&later).await.unwrap();
+        });
+
+        let conn = HotRodConnection::connect(addr, "my-cache").await.unwrap();
+        let options = ListenOptions {
+            include_current_state: true,
+            ..ListenOptions::default()
+        };
+        let mut listener = CacheListener::register(
+            conn,
+            b"my-cache",
+            Duration::from_secs(5),
+            &options,
+            watch::channel(0).1,
+        )
+        .await
+        .expect("register should accept events ahead of its reply");
+
+        let mut keys = Vec::new();
+        for _ in 0..2 {
+            match listener.next().await.unwrap().unwrap() {
+                CacheEvent::Created { key, .. } => keys.push(key),
+                other => panic!("expected a created event, got {other:?}"),
+            }
+        }
+        assert_eq!(keys, vec![b"a".to_vec(), b"b".to_vec()]);
+        let later = listener
+            .next_timeout(Duration::from_secs(5))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(later, Some(CacheEvent::Removed { ref key, .. }) if key == b"a"));
         server.await.unwrap();
     }
 }

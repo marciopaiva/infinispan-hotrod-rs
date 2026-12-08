@@ -51,8 +51,8 @@ use std::sync::Mutex;
 
 use hotrod_protocol::{
     AdminFlag, CacheConfig, CacheEvent, CounterConfiguration, CounterType, Error, Expiration,
-    HotRodClient, HotRodConnection, NearCacheOptions, RemoteCache, Storage, TlsConfig,
-    Utf8Marshaller, VersionedResult,
+    HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, QueryValue, RemoteCache,
+    Storage, TlsConfig, Utf8Marshaller, VersionedResult,
 };
 
 /// Larger than any single chunk below, so a roundtrip exercises more
@@ -990,6 +990,16 @@ async fn query_stream_and_execute_statement_round_trip_against_a_real_server() {
         .execute_statement()
         .await
         .expect("execute_statement should round-trip against a real server");
+    assert_eq!(affected, 0);
+
+    // With a named parameter: Infinispan 16 rejected this while the
+    // request wrote hitCountAccuracy ahead of the parameters (#196).
+    let affected = cache
+        .query("DELETE FROM live_server_test.Widget WHERE name = :name")
+        .param("name", QueryValue::String("x".to_string()))
+        .execute_statement()
+        .await
+        .expect("a statement with a named parameter should run");
     assert_eq!(affected, 0);
 }
 
@@ -2067,6 +2077,59 @@ async fn cluster_concurrent_gets_do_not_serialize() {
 /// the listener in the order the operations actually happened. The single
 /// `default` cache from `ci/infinispan/` works fine here: client listeners
 /// are not a clustering feature.
+/// A listener registered with `include_current_state` first receives a
+/// created event for each entry already in the cache. Infinispan 16
+/// sends those before it answers the registration, 15 after; this runs
+/// on every series, so both orders are covered (#195).
+#[tokio::test]
+#[ignore]
+async fn listener_with_current_state_receives_existing_entries_first() {
+    let _guard = lock_live_server();
+    let cache = connect_client().await;
+    let mut conn = connect().await;
+
+    conn.put(
+        b"ci-current-state-key",
+        b"before",
+        Expiration::Default,
+        Expiration::Default,
+    )
+    .await
+    .expect("put before listening");
+
+    let options = ListenOptions {
+        include_current_state: true,
+        ..ListenOptions::default()
+    };
+    let mut listener = cache.listen_with(&options).await.expect("listen");
+
+    // The default cache may hold other tests' entries: look for ours
+    // among the current-state events.
+    let mut seen = false;
+    while let Some(event) = listener
+        .next_timeout(std::time::Duration::from_secs(2))
+        .await
+        .expect("listener still open")
+        .expect("event ok")
+    {
+        if matches!(&event, CacheEvent::Created { key, .. } if key == b"ci-current-state-key") {
+            seen = true;
+            break;
+        }
+    }
+    assert!(seen, "the existing entry should arrive as a created event");
+
+    conn.remove(b"ci-current-state-key").await.expect("remove");
+    loop {
+        match listener.next().await.expect("removed event").expect("ok") {
+            CacheEvent::Removed { key, .. } if key == b"ci-current-state-key" => break,
+            CacheEvent::Created { .. } => continue,
+            other => panic!("expected Removed, got {other:?}"),
+        }
+    }
+    listener.close().await.expect("close");
+}
+
 #[tokio::test]
 #[ignore]
 async fn listener_receives_created_and_removed_events_in_order() {
