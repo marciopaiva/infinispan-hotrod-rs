@@ -301,6 +301,18 @@ PIE 1.6.0 or newer installs a prebuilt binary for PHP 8.2 to 8.5 on Linux
 workflow live in
 [marciopaiva/infinispan-php](https://github.com/marciopaiva/infinispan-php).
 
+## Stubs for IDEs and static analysis
+
+```sh
+composer require --dev marciopaiva/infinispan-stubs
+```
+
+The package holds `infinispan.stub.php`, released with each version of
+the extension under the same number. PhpStorm and Intelephense index it
+from `vendor/`, PHPStan picks it up through `phpstan/extension-installer`,
+and Psalm reads it from `<stubs>`. See
+[marciopaiva/infinispan-stubs](https://github.com/marciopaiva/infinispan-stubs).
+
 ## Not in this version
 
 Server-side listener filters and converters, which need Java code
