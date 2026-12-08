@@ -3,12 +3,13 @@
 # PHP loads it, and packages it the way PIE's pre-packaged-binary method
 # looks for it (docs/adr/0031-php-extension-design.md, decision 6):
 #
-#   dist/php_infinispan-{version}_php{X.Y}-{arch}-linux-{libc}-nts.zip
+#   dist/php_infinispan-{version}_php{X.Y}-{arch}-linux-{libc}-{nts|zts}.zip
 #
-# with infinispan.so at the root of the archive.
+# with infinispan.so at the root of the archive. The image's PHP decides
+# the last part: a thread-safe build gets -zts (ADR 0034).
 #
-# Run from the repository root, as root, in a php:X.Y-cli-bookworm (glibc)
-# or php:X.Y-cli-alpine (musl) container.
+# Run from the repository root, as root, in a php:X.Y-cli-bookworm or
+# php:X.Y-zts-bookworm (glibc) container, or the -alpine (musl) ones.
 set -eu
 
 if command -v apk >/dev/null 2>&1; then
@@ -57,12 +58,9 @@ case "$(uname -m)" in
     aarch64 | arm64) arch=arm64 ;;
     *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
 esac
-if php -r 'exit(PHP_ZTS ? 0 : 1);'; then
-    echo "thread-safe PHP builds are not supported yet" >&2
-    exit 1
-fi
+ts=$(php -r 'echo PHP_ZTS ? "zts" : "nts";')
 
-name="php_infinispan-${version}_php${php_version}-${arch}-linux-${libc}-nts.zip"
+name="php_infinispan-${version}_php${php_version}-${arch}-linux-${libc}-${ts}.zip"
 mkdir -p dist work
 cp "$so" work/infinispan.so
 strip work/infinispan.so 2>/dev/null || true
