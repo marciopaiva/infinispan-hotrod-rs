@@ -126,10 +126,27 @@ as per FPM worker today. NTS keeps its current behavior through the
 same code. The cost accepted is one set of connections and near caches
 per PHP thread instead of per process.
 
+## Findings from step 2
+
+The ZTS job in CI (`php-ext/tests/zts/run.sh`) builds the extension
+against the ZTS PHP 8.5 of the FrankenPHP image and runs it against
+Infinispan 16.3.
+
+* The `.phpt` suite passes unchanged on ZTS, with no test skipped, and
+  so does the CLI fork test. No gap in `ext-php-rs` 0.17's ZTS support
+  showed up.
+* In FrankenPHP, worker and classic mode alike, every PHP thread
+  connects once however many requests it serves.
+* Four concurrent requests that each wait 2 s for a listener event end
+  in about 2 s on four threads, not 8 s: they overlap.
+* On SIGTERM FrankenPHP ends its threads and exits with status 0, with
+  no crash or hang.
+
 ## Open questions
 
-* Whether FrankenPHP's thread autoscaling ends PHP threads through the
-  path that calls `gshutdown`. The FrankenPHP test in step 2 should stop
-  a thread and check that its connections close.
-* Whether `ext-php-rs` 0.17's ZTS support has gaps the NTS build never
-  hit. Step 2 finds out before any binary ships.
+* Whether FrankenPHP's thread autoscaling, which ends idle threads when
+  `max_threads` is above `num_threads`, goes through the path that
+  calls `gshutdown`. The step 2 test covers a full shutdown only. A
+  thread that ended without it would leak its connections until the
+  process exits, which costs sockets but not correctness. Worth a test
+  before the ZTS binaries are announced.
