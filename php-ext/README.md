@@ -29,10 +29,10 @@ with PIE (see [Install with PIE](#install-with-pie)).
 ## Requirements
 
 - PHP 8.2 or newer, non-thread-safe build (the PHP-FPM default), on
-  Linux. CI tests PHP 8.3.
+  Linux. CI tests PHP 8.2 to 8.5.
 - Infinispan 15.0 or newer.
 - To build: Rust 1.88 or newer, `clang`, and the PHP development
-  headers (`php8.3-dev` on Debian and Ubuntu).
+  headers (`php8.x-dev` on Debian and Ubuntu).
 
 ## Build and install
 
