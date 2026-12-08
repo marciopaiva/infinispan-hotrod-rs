@@ -322,3 +322,13 @@ The `1xx` tests need a server: start one with `ci/infinispan/setup.sh`
 and set `INFINISPAN_LIVE=1`. CI also runs `tests/fork.php` and
 `tests/fpm/run.sh`, a PHP-FPM pool that checks each worker connects
 once.
+
+`infinispan.stub.php` is written by hand, with array shapes for the
+options and results. `tests/stub-signatures.php` prints every class and
+function signature, from the loaded extension or from the stub, and CI
+fails when the two differ:
+
+```sh
+php -d extension=$PWD/target/debug/libinfinispan.so php-ext/tests/stub-signatures.php > /tmp/ext.txt
+php php-ext/tests/stub-signatures.php php-ext/infinispan.stub.php | diff - /tmp/ext.txt
+```

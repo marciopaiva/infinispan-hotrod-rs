@@ -115,6 +115,14 @@ jobs:
       - name: Build the extension
         run: cargo build -p infinispan --release
 
+      # The stub is written by hand, for IDEs and static analysers; this
+      # fails when its signatures no longer match the extension's.
+      - name: The stub matches the extension
+        run: |
+          php -d extension=$PWD/target/release/libinfinispan.so php-ext/tests/stub-signatures.php > "$RUNNER_TEMP/extension.txt"
+          php php-ext/tests/stub-signatures.php php-ext/infinispan.stub.php > "$RUNNER_TEMP/stub.txt"
+          diff -u "$RUNNER_TEMP/stub.txt" "$RUNNER_TEMP/extension.txt"
+
       - name: Start Infinispan
         run: ci/infinispan/setup.sh
 
