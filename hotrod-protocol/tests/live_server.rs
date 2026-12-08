@@ -51,8 +51,8 @@ use std::sync::Mutex;
 
 use hotrod_protocol::{
     AdminFlag, CacheConfig, CacheEvent, CounterConfiguration, CounterType, Error, Expiration,
-    HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, RemoteCache, Storage,
-    TlsConfig, Utf8Marshaller, VersionedResult,
+    HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, QueryValue, RemoteCache,
+    Storage, TlsConfig, Utf8Marshaller, VersionedResult,
 };
 
 /// Larger than any single chunk below, so a roundtrip exercises more
@@ -990,6 +990,16 @@ async fn query_stream_and_execute_statement_round_trip_against_a_real_server() {
         .execute_statement()
         .await
         .expect("execute_statement should round-trip against a real server");
+    assert_eq!(affected, 0);
+
+    // With a named parameter: Infinispan 16 rejected this while the
+    // request wrote hitCountAccuracy ahead of the parameters (#196).
+    let affected = cache
+        .query("DELETE FROM live_server_test.Widget WHERE name = :name")
+        .param("name", QueryValue::String("x".to_string()))
+        .execute_statement()
+        .await
+        .expect("a statement with a named parameter should run");
     assert_eq!(affected, 0);
 }
 
