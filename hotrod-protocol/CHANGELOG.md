@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-08
+
 ### Fixed
 
 - `RemoteCache::listen_with` with `include_current_state` failed with
