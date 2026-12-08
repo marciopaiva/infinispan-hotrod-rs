@@ -69,7 +69,7 @@ pub(crate) fn interests(events: Option<Vec<String>>) -> Result<CacheEventInteres
 #[php_class]
 #[php(name = "Infinispan\\Listener")]
 pub struct Listener {
-    pub(crate) opened_in: u32,
+    pub(crate) opened_in: process::Owner,
     pub(crate) feed: Option<CacheListener>,
 }
 
@@ -143,7 +143,7 @@ impl Listener {
             Err(err) => {
                 // In another process the feed is the parent's: keep it, and
                 // let `Drop` leak it, rather than unregister its socket.
-                if self.opened_in == process::pid() {
+                if self.opened_in.is_here() {
                     self.feed = None;
                 }
                 Err(err)
@@ -164,7 +164,7 @@ impl Listener {
 #[php_class]
 #[php(name = "Infinispan\\CounterListener")]
 pub struct CounterListener {
-    pub(crate) opened_in: u32,
+    pub(crate) opened_in: process::Owner,
     pub(crate) feed: Option<Feed>,
 }
 
@@ -228,7 +228,7 @@ impl CounterListener {
             Err(err) => {
                 // In another process the feed is the parent's: keep it, and
                 // let `Drop` leak it, rather than unregister its socket.
-                if self.opened_in == process::pid() {
+                if self.opened_in.is_here() {
                     self.feed = None;
                 }
                 Err(err)

@@ -218,7 +218,7 @@ impl StrongCounter {
     pub fn listen(&self) -> PhpResult<CounterListener> {
         let feed = self.run(async |counter| counter.listen().await)?;
         Ok(CounterListener {
-            opened_in: process::pid(),
+            opened_in: process::Owner::here(),
             feed: Some(feed),
         })
     }
@@ -298,7 +298,7 @@ impl WeakCounter {
     pub fn listen(&self) -> PhpResult<CounterListener> {
         let feed = self.run(async |counter| counter.listen().await)?;
         Ok(CounterListener {
-            opened_in: process::pid(),
+            opened_in: process::Owner::here(),
             feed: Some(feed),
         })
     }

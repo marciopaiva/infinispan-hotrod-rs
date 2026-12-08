@@ -518,7 +518,7 @@ impl Cache {
             settings: self.settings.clone(),
             cache: self.name.clone(),
             batch,
-            opened_in: 0,
+            opened_in: process::Owner::here(),
             cursor: None,
             current: None,
         })
@@ -539,7 +539,7 @@ impl Cache {
         };
         let feed = self.run(async move |cache| cache.listen_with(&options).await)?;
         Ok(Listener {
-            opened_in: process::pid(),
+            opened_in: process::Owner::here(),
             feed: Some(feed),
         })
     }
@@ -656,7 +656,7 @@ impl Cache {
 /// for checking that a PHP-FPM worker connects once, not per request.
 #[php_function]
 pub fn infinispan_process_info() -> PhpResult<ZBox<ZendHashTable>> {
-    let info = process::info();
+    let info = process::info()?;
     let mut result = ZendHashTable::new();
     let mut fill = || -> ext_php_rs::error::Result<()> {
         result.insert("pid", i64::from(info.pid))?;
@@ -728,6 +728,7 @@ mod tests {
 #[php_module]
 pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
     module
+        .globals(&process::GLOBALS)
         .class::<InfinispanException>()
         .class::<ConnectionException>()
         .class::<TimeoutException>()
