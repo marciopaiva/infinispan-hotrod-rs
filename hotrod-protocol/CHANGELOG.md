@@ -6,6 +6,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `RemoteCache::listen_with` with `include_current_state` failed with
+  `UnexpectedOpcode` on Infinispan 16, which sends the existing entries
+  before it answers the registration. Those events are now kept and
+  returned first by `next`. Each frame of the registration, rather than
+  the whole of it, is bounded by the timeout, since a large cache's
+  current state can take longer than one round trip (#195).
+
 ## [0.9.1] - 2026-12-06
 
 ### Fixed
