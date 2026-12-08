@@ -138,7 +138,9 @@ jobs:
           php "$RUNNER_TEMP/run-tests.php" -q --no-progress --no-color --show-diff \
             -d extension=$PWD/target/release/libinfinispan.so php-ext/tests/phpt \
             | tee "$RUNNER_TEMP/phpt.txt"
-          grep -q "Tests failed    :     0" "$RUNNER_TEMP/phpt.txt"
+          # The summary pads its numbers to the widest column, so match
+          # any spacing.
+          grep -Eq "^Tests failed +: +0 " "$RUNNER_TEMP/phpt.txt"
           expected=""
           if [ "$INFINISPAN_VERSION" = "15.0" ]; then
             expected="SKIP Live: streaming a large value"
