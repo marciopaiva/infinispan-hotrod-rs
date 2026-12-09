@@ -10,7 +10,8 @@
 # It builds the extension against that PHP, runs the .phpt suite, then
 # serves requests through FrankenPHP in worker and classic mode and
 # checks that each thread connects once and that concurrent requests
-# overlap instead of queueing.
+# overlap instead of queueing. Last, it lets FrankenPHP add and remove
+# threads and checks that no connection leaks across that.
 set -eu
 
 php -r 'exit(PHP_ZTS ? 0 : 1);' || { echo "this PHP is not thread-safe" >&2; exit 1; }
@@ -149,3 +150,85 @@ if grep -Eqi "panic|segmentation|fatal" "$DIR/frankenphp.log"; then
     exit 1
 fi
 echo "FrankenPHP stopped cleanly (exit status $status)"
+
+echo "== FrankenPHP thread autoscaling"
+# With max_threads above num_threads, FrankenPHP adds threads under load
+# and takes them down when idle. A thread taken down keeps its PHP state
+# and comes back with it, so gshutdown does not run then: its connection
+# stays open and is reused. The process holds at most one set per
+# thread up to max_threads (ADR 0034). Two bursts with a downscale in
+# between must leave the same number of sockets, and no thread may
+# connect twice.
+DIR=$(mktemp -d)
+cat > "$DIR/Caddyfile" <<CADDY
+{
+    auto_https off
+    admin off
+    frankenphp {
+        num_threads 2
+        max_threads 10
+        php_ini extension $EXT
+    }
+}
+http://127.0.0.1:8080 {
+    root /src/php-ext/tests/zts
+    php_server
+}
+CADDY
+frankenphp run --config "$DIR/Caddyfile" > "$DIR/frankenphp.log" 2>&1 &
+SERVER=$!
+for _ in $(seq 1 100); do
+    curl -s -m 2 -o /dev/null http://127.0.0.1:8080/classic.php && break
+    sleep 0.1
+done
+sockets() { ls -l "/proc/$SERVER/fd" | grep -c socket; }
+burst() {
+    PIDS=
+    for n in 1 2 3 4 5 6 7 8; do
+        get "http://127.0.0.1:8080/classic.php?wait=2" > "$DIR/$1-$n.json" &
+        PIDS="$PIDS $!"
+    done
+    for pid in $PIDS; do
+        wait "$pid"
+    done
+    cat "$DIR"/$1-[1-8].json > "$DIR/$1.jsonl"
+}
+burst first
+first=$(sockets)
+# FrankenPHP checks for idle threads every few seconds and takes down
+# those idle for 5 s.
+for _ in $(seq 1 60); do
+    grep -q "downscaling thread" "$DIR/frankenphp.log" && break
+    sleep 0.5
+done
+sleep 1
+burst second
+second=$(sockets)
+kill -TERM "$SERVER"
+( sleep 30; kill -KILL "$SERVER" 2>/dev/null ) &
+WATCHDOG=$!
+status=0
+wait "$SERVER" || status=$?
+kill "$WATCHDOG" 2>/dev/null || true
+
+php -n -r '
+$fail = 0;
+$downscaled = substr_count(file_get_contents($argv[1] . "/frankenphp.log"), "downscaling thread");
+$threads = [];
+foreach (["first", "second"] as $burst) {
+    foreach (file($argv[1] . "/$burst.jsonl", FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        $r = json_decode($line, true);
+        if (!($r["ok"] ?? false)) { echo "FAIL $burst request: $line\n"; $fail++; continue; }
+        $threads[$r["thread"]] = max($threads[$r["thread"]] ?? 0, $r["connects"]);
+    }
+}
+printf("%d threads served two bursts, %d downscaled in between; sockets %d then %d\n",
+    count($threads), $downscaled, $argv[2], $argv[3]);
+if ($downscaled === 0) { echo "FAIL no thread was downscaled\n"; $fail++; }
+foreach ($threads as $thread => $connects) {
+    if ($connects !== 1) { echo "FAIL thread $thread connected $connects times\n"; $fail++; }
+}
+if ($argv[3] > $argv[2]) { echo "FAIL the second burst opened new connections\n"; $fail++; }
+if ($argv[4] !== "0") { echo "FAIL FrankenPHP exited with status $argv[4]\n"; $fail++; }
+exit($fail ? 1 : 0);
+' "$DIR" "$first" "$second" "$status" || { cat "$DIR/frankenphp.log"; exit 1; }

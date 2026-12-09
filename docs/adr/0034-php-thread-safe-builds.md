@@ -141,12 +141,14 @@ Infinispan 16.3.
   in about 2 s on four threads, not 8 s: they overlap.
 * On SIGTERM FrankenPHP ends its threads and exits with status 0, with
   no crash or hang.
+* With `max_threads` above `num_threads`, FrankenPHP adds threads under
+  load and takes idle ones down after a few seconds. A thread taken
+  down is parked with its PHP state, not ended, so `gshutdown` does not
+  run and its connection stays open. When load returns, FrankenPHP
+  brings the same thread back, and it reuses that connection. The open
+  connections are therefore bounded by one set per thread up to
+  `max_threads`, the cost decision 1 accepted, and they do not grow
+  across scaling. The ZTS job checks this with two bursts and a
+  downscale in between.
 
-## Open questions
-
-* Whether FrankenPHP's thread autoscaling, which ends idle threads when
-  `max_threads` is above `num_threads`, goes through the path that
-  calls `gshutdown`. The step 2 test covers a full shutdown only. A
-  thread that ended without it would leak its connections until the
-  process exits, which costs sockets but not correctness. Worth a test
-  before the ZTS binaries are announced.
+The open questions this ADR listed are answered by these findings.
