@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
 ### Added
 
 - Prebuilt binaries for thread-safe PHP, the build FrankenPHP uses, next
@@ -24,7 +26,7 @@ published as prebuilt binaries in
 - The runtime, the persistent clients and the near caches live in the
   module's globals instead of a process-wide lock: one set per process
   on non-thread-safe PHP, as before, and one per PHP thread on a
-  thread-safe build, which this prepares for (ADR 0034, step 1 of #186).
+  thread-safe build (ADR 0034, #186).
   Iterators, listeners, streams and transactions record the process and
   the thread that opened them. When PHP shuts the module down, the
   connections are now closed, except in a process that inherited them
