@@ -5,7 +5,8 @@ name: PHP extension binaries
 # expects (ADR 0031, decision 6; ADR 0034 for the thread-safe builds).
 # Each build runs in the official php Docker image through `docker run`,
 # since JavaScript actions cannot run inside an Alpine container. The
-# Debian 12 images set the glibc floor at 2.36.
+# Debian 12 images set the glibc floor at 2.36. The macOS builds
+# (ADR 0035) run on the runner itself, with PHP from setup-php.
 on:
   pull_request:
     paths:
@@ -64,5 +65,69 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: php${{ matrix.php }}-${{ matrix.arch }}-${{ matrix.libc }}-${{ matrix.ts }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    name: PHP ${{ matrix.php }}, ${{ matrix.arch }}, macOS, nts
+    # macos-15-intel is the last Intel runner GitHub offers, until
+    # August 2027 (ADR 0035, decision 1).
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-14' || 'macos-15-intel' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.2", "8.3", "8.4", "8.5"]
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: none
+          coverage: none
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-php${{ matrix.php }}
+
+      - name: Unit tests
+        run: cargo test -p infinispan
+
+      - name: Build, load and package
+        run: sh php-ext/ci/build-binary.sh
+
+      # Behavior is covered on Linux, against real servers; here the tests
+      # that need no server check that the extension works on macOS at
+      # all. run-tests.php writes next to itself, so it runs from a copy.
+      - name: PHP tests without a server
+        run: |
+          curl -sSfo "$RUNNER_TEMP/run-tests.php" \
+            "https://raw.githubusercontent.com/php/php-src/php-$(php -r 'echo PHP_VERSION;')/run-tests.php"
+          php "$RUNNER_TEMP/run-tests.php" -q --no-progress --no-color --show-diff \
+            -d extension=$PWD/target/release/libinfinispan.dylib php-ext/tests/phpt \
+            | tee "$RUNNER_TEMP/phpt.txt"
+          grep -Eq "^Tests failed +: +0 " "$RUNNER_TEMP/phpt.txt"
+          grep -Eq "^Tests passed +: +[1-9]" "$RUNNER_TEMP/phpt.txt"
+
+      - name: The stub matches the extension
+        run: |
+          php -d extension=$PWD/target/release/libinfinispan.dylib php-ext/tests/stub-signatures.php > "$RUNNER_TEMP/extension.txt"
+          php php-ext/tests/stub-signatures.php php-ext/infinispan.stub.php > "$RUNNER_TEMP/stub.txt"
+          diff -u "$RUNNER_TEMP/stub.txt" "$RUNNER_TEMP/extension.txt"
+
+      # The packaged file, not the build output, is what PIE installs.
+      - name: Load the packaged binary
+        run: |
+          mkdir "$RUNNER_TEMP/ext"
+          unzip -q dist/*.zip -d "$RUNNER_TEMP/ext"
+          otool -l "$RUNNER_TEMP/ext/infinispan.so" | grep -A3 LC_BUILD_VERSION | grep minos
+          php -d extension=$RUNNER_TEMP/ext/infinispan.so -r 'exit(extension_loaded("infinispan") ? 0 : 1);'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: php${{ matrix.php }}-${{ matrix.arch }}-darwin-nts
           path: dist/*.zip
           if-no-files-found: error
