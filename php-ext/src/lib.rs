@@ -239,6 +239,33 @@ fn version_from_php(version: i64) -> u64 {
     version as u64
 }
 
+/// A PHP array key as the bytes PHP holds. ext-php-rs hands a key that
+/// is not valid UTF-8 over as a `ZendString`, whose `Display` would
+/// replace those bytes.
+fn key_bytes(key: &ArrayKey<'_>) -> Vec<u8> {
+    match key {
+        ArrayKey::ZendString(key) => key.as_bytes().to_vec(),
+        key => key.to_string().into_bytes(),
+    }
+}
+
+/// Inserts `value` under the key `key` holds as bytes. A UTF-8 key goes
+/// through `ArrayKey::from`, so a numeric one becomes an integer key, as
+/// PHP makes it; any other key cannot be numeric and keeps its bytes.
+fn insert_key(
+    table: &mut ZendHashTable,
+    key: &[u8],
+    value: impl ext_php_rs::convert::IntoZval,
+) -> ext_php_rs::error::Result<()> {
+    match std::str::from_utf8(key) {
+        Ok(key) => table.insert(ArrayKey::from(key.to_owned()), value),
+        Err(_) => {
+            let key = ext_php_rs::types::ZendStr::new(key, false);
+            table.insert(ArrayKey::ZendString(&key), value)
+        }
+    }
+}
+
 /// The keys of a PHP list, as bytes.
 fn keys(list: &ZendHashTable) -> PhpResult<Vec<Vec<u8>>> {
     list.values()
@@ -455,27 +482,20 @@ impl Cache {
     }
 
     /// The values of several keys in one request, as an array from each
-    /// requested key to its value, or to `null` when it has none. The
-    /// keys must be valid UTF-8, since they become PHP array keys.
+    /// requested key to its value, or to `null` when it has none. Keys
+    /// may hold any bytes, as PHP array keys can.
     pub fn get_multiple(&self, keys: &ZendHashTable) -> PhpResult<ZBox<ZendHashTable>> {
         let keys = crate::keys(keys)?;
-        let names: Vec<String> = keys
-            .iter()
-            .map(|key| {
-                String::from_utf8(key.clone())
-                    .map_err(|_| invalid("`getMultiple` keys must be valid UTF-8"))
-            })
-            .collect::<PhpResult<_>>()?;
         let request = keys.clone();
         let found = self.run(async move |cache| cache.get_all(&request).await)?;
 
         let mut result = ZendHashTable::with_capacity(u32::try_from(keys.len()).unwrap_or(0));
-        for (key, name) in keys.iter().zip(names) {
+        for key in &keys {
             // `get`, not `remove`: a key listed twice must find its value
             // both times.
             let inserted = match found.get(key) {
-                Some(value) => result.insert(ArrayKey::from(name), Binary::from(value.clone())),
-                None => result.insert(ArrayKey::from(name), ()),
+                Some(value) => insert_key(&mut result, key, Binary::from(value.clone())),
+                None => insert_key(&mut result, key, ()),
             };
             inserted.map_err(|err| invalid(format!("cannot build the result array: {err}")))?;
         }
@@ -494,7 +514,7 @@ impl Cache {
                     .zend_str()
                     .map(|value| value.as_bytes().to_vec())
                     .ok_or_else(|| invalid("every value must be a string"))?;
-                Ok((key.to_string().into_bytes(), value))
+                Ok((key_bytes(&key), value))
             })
             .collect::<PhpResult<_>>()?;
         self.run(async move |cache| cache.put_all(entries, lifespan, Expiration::Default).await)

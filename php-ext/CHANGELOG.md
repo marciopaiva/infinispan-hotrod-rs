@@ -9,6 +9,13 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Fixed
+
+- `Cache::putMultiple` stored a key that is not valid UTF-8 under
+  another key, with the invalid bytes replaced by U+FFFD, so `get` with
+  the original key missed. It keeps the key's bytes now, and
+  `getMultiple` takes such keys instead of throwing `ValueError` (#210).
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

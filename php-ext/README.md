@@ -105,9 +105,8 @@ A `$ttl` of 0 uses the cache's own default lifespan. The versioned
 methods are for compare-and-swap: read with `getWithVersion`, then write
 with `replaceWithVersion` and retry if it returns false. Passing the
 `ttl` it returned keeps the value's current expiry, since every write
-sets a new one. Keys given to
-`getMultiple` and `putMultiple` must be valid UTF-8, since they are PHP
-array keys.
+sets a new one. Keys may hold any bytes, in `getMultiple` and
+`putMultiple` too.
 
 ### Administration
 
