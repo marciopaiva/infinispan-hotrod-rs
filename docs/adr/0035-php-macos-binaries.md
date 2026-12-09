@@ -64,15 +64,17 @@ waits until someone asks for one.
 
 **Decided:**
 
-* `php-ext/.cargo/config.toml` passes `-undefined dynamic_lookup` to the
-  linker on macOS only. Linux builds are unchanged.
+* `php-ext/build.rs` passes `-undefined dynamic_lookup` to the linker on
+  macOS only. A `.cargo/config.toml` under `php-ext` would not do: cargo
+  reads it from the directory it runs in, and the builds run from the
+  repository root. Linux builds are unchanged.
 * `MACOSX_DEPLOYMENT_TARGET` is set to 12.0 for the release builds, so a
   binary loads on macOS 12 and newer, not only on the runner's version.
 * Cargo names the library `libinfinispan.dylib`. The archive holds it as
   `infinispan.so`, the name PHP and PIE use for extensions on every Unix.
-* In this repository, a CI job on each macOS runner builds the
-  extension, loads it with `php -m`, and runs the `.phpt` tests that need
-  no server. The live tests stay on Linux: the code is the same, and the
+* In this repository, the binaries workflow builds the extension on
+  each macOS runner, runs the unit tests and the `.phpt` tests that need
+  no server, and loads the packaged file. The live tests stay on Linux: the code is the same, and the
   Linux jobs cover behavior. This also avoids running a container on the
   macOS runners, which have no Docker.
 * In `marciopaiva/infinispan-php`, the release workflow builds the eight
