@@ -38,8 +38,9 @@ for exactly what that promise covers.
 The PHP extension (`php-ext/`) is a pre-release. It covers the
 features above apart from server-side listener filters and converters,
 and installs with [PIE](https://github.com/php/pie) from prebuilt
-binaries. The [feature matrix](#feature-matrix) has a column for it,
-and [`php-ext/README.md`](php-ext/README.md) has the details. The
+binaries, for PHP-FPM and for thread-safe PHP such as FrankenPHP. The
+[feature matrix](#feature-matrix) has a column for it, and
+[`php-ext/README.md`](php-ext/README.md) has the details. The
 Laravel and Symfony integrations are the Composer packages
 [`marciopaiva/infinispan-laravel`](https://github.com/marciopaiva/infinispan-laravel)
 and
@@ -156,9 +157,10 @@ is implemented and validated.
 The PHP column says whether the extension exposes a feature. Its own
 live tests (`php-ext/tests/phpt`, plus a CLI fork test and a PHP-FPM
 pool) run in CI on PHP 8.2 to 8.5, each against a single Infinispan
-server of a different series from 15.0 to 16.3. They
-cover the PHP API of each row, except what needs more than one plain
-node (TLS, cluster routing, retries and multi-cluster failover) and the
+server of a different series from 15.0 to 16.3, and again on
+thread-safe PHP in FrankenPHP, with concurrent requests on several PHP
+threads. They cover the PHP API of each row, except what needs more than
+one plain node (TLS, cluster routing, retries and multi-cluster failover) and the
 index and template administration calls. Those paths run the Rust
 client's own code, so the "Validated" column applies to them.
 
