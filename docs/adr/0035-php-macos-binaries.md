@@ -28,7 +28,8 @@ Five facts shape the decisions:
   dependent crate; it sets it only in its own `.cargo/config.toml`.
 * GitHub retired the `macos-13` runner, the last Intel one with that
   name. Intel builds now run on `macos-15-intel`, which GitHub keeps
-  until August 2027. Apple Silicon builds run on `macos-14` and newer.
+  until August 2027. Apple Silicon builds run on `macos-15`; `macos-14`
+  is retired too.
 * The TLS stack is rustls with ring and the system's root certificates
   through `rustls-native-certs`. All of it works on macOS; no new
   dependency is needed.
