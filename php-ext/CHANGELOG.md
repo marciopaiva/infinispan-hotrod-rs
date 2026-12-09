@@ -11,6 +11,10 @@ published as prebuilt binaries in
 
 ### Added
 
+- Prebuilt binaries for thread-safe PHP, the build FrankenPHP uses, next
+  to the non-thread-safe ones: PHP 8.2 to 8.5, x86_64 and arm64, glibc
+  and musl, named `...-zts.zip` as PIE looks for them (#187). CI loads
+  each one in the official `php:8.x-zts` image and in FrankenPHP's own.
 - `infinispan_process_info()` returns a `thread` key: a number for the
   calling PHP thread, unique within the process. The other keys describe
   that thread's state, which on non-thread-safe PHP is the process's.

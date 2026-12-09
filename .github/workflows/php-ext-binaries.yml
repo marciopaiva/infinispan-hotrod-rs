@@ -1,10 +1,11 @@
 name: PHP extension binaries
 
-# Builds the infinispan extension for every supported PHP version, CPU
-# and libc, named as PIE's pre-packaged-binary method expects
-# (ADR 0031, decision 6). Each build runs in the official php Docker
-# image through `docker run`, since JavaScript actions cannot run inside
-# an Alpine container. The Debian 12 images set the glibc floor at 2.36.
+# Builds the infinispan extension for every supported PHP version, CPU,
+# libc and thread-safety mode, named as PIE's pre-packaged-binary method
+# expects (ADR 0031, decision 6; ADR 0034 for the thread-safe builds).
+# Each build runs in the official php Docker image through `docker run`,
+# since JavaScript actions cannot run inside an Alpine container. The
+# Debian 12 images set the glibc floor at 2.36.
 on:
   pull_request:
     paths:
@@ -18,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    name: PHP ${{ matrix.php }}, ${{ matrix.arch }}, ${{ matrix.libc }}
+    name: PHP ${{ matrix.php }}, ${{ matrix.arch }}, ${{ matrix.libc }}, ${{ matrix.ts }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
@@ -26,36 +27,42 @@ jobs:
         php: ["8.2", "8.3", "8.4", "8.5"]
         arch: [x86_64, arm64]
         libc: [glibc, musl]
+        ts: [nts, zts]
+    env:
+      IMAGE: php:${{ matrix.php }}-${{ matrix.ts == 'zts' && 'zts' || 'cli' }}-${{ matrix.libc == 'musl' && 'alpine' || 'bookworm' }}
+      # FrankenPHP's own image is where most thread-safe users start, and
+      # its PHP is built apart from the official images.
+      FRANKENPHP_IMAGE: ${{ matrix.ts == 'zts' && format('dunglas/frankenphp:1-php{0}{1}', matrix.php, matrix.libc == 'musl' && '-alpine' || '') || '' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Build, load and package
-        run: |
-          image="php:${{ matrix.php }}-cli-${{ matrix.libc == 'musl' && 'alpine' || 'bookworm' }}"
-          docker run --rm -v "$PWD:/src" -w /src "$image" sh php-ext/ci/build-binary.sh
+        run: docker run --rm -v "$PWD:/src" -w /src "$IMAGE" sh php-ext/ci/build-binary.sh
 
       # The build image gained compilers and their runtime libraries; a
       # user's image has none of them. Loading the binary in a fresh image
       # catches a dependency only the build image had, such as libgcc_s.
       - name: Load in a clean image
         run: |
-          image="php:${{ matrix.php }}-cli-${{ matrix.libc == 'musl' && 'alpine' || 'bookworm' }}"
-          docker run --rm -v "$PWD/dist:/dist:ro" "$image" sh -euc '
-            mkdir /tmp/ext && cd /tmp/ext
-            php -r "\$z = new PharData(glob(\"/dist/*.zip\")[0]); \$z->extractTo(\"/tmp/ext\");"
-            php -d extension=/tmp/ext/infinispan.so -r "exit(extension_loaded(\"infinispan\") ? 0 : 1);" \
-              || {
-                php -d extension=/tmp/ext/infinispan.so -m 2>&1 | head -3
-                if command -v apk >/dev/null; then apk add --no-cache binutils >/dev/null; else apt-get update -qq && apt-get install -y -qq binutils >/dev/null; fi
-                echo "NEEDED:"; readelf -d /tmp/ext/infinispan.so | grep NEEDED
-                echo "undefined symbols outside libc:"; nm -D --undefined-only /tmp/ext/infinispan.so | grep -iE "unwind|aarch64|gcc" | head -20
-                exit 1
-              }
-            echo "loads in a clean $(php -r "echo PHP_VERSION;") image"
-          '
+          for image in $IMAGE $FRANKENPHP_IMAGE; do
+            echo "== $image"
+            docker run --rm -v "$PWD/dist:/dist:ro" "$image" sh -euc '
+              mkdir /tmp/ext && cd /tmp/ext
+              php -r "\$z = new PharData(glob(\"/dist/*.zip\")[0]); \$z->extractTo(\"/tmp/ext\");"
+              php -d extension=/tmp/ext/infinispan.so -r "exit(extension_loaded(\"infinispan\") ? 0 : 1);" \
+                || {
+                  php -d extension=/tmp/ext/infinispan.so -m 2>&1 | head -3
+                  if command -v apk >/dev/null; then apk add --no-cache binutils >/dev/null; else apt-get update -qq && apt-get install -y -qq binutils >/dev/null; fi
+                  echo "NEEDED:"; readelf -d /tmp/ext/infinispan.so | grep NEEDED
+                  echo "undefined symbols outside libc:"; nm -D --undefined-only /tmp/ext/infinispan.so | grep -iE "unwind|aarch64|gcc" | head -20
+                  exit 1
+                }
+              echo "loads in a clean $(php -r "echo PHP_VERSION;") image"
+            '
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: php${{ matrix.php }}-${{ matrix.arch }}-${{ matrix.libc }}
+          name: php${{ matrix.php }}-${{ matrix.arch }}-${{ matrix.libc }}-${{ matrix.ts }}
           path: dist/*.zip
           if-no-files-found: error
