@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-09
+
 ### Fixed
 
 - `Cache::putMultiple` stored a key that is not valid UTF-8 under
