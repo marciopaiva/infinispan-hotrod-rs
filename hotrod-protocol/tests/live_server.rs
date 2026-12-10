@@ -50,9 +50,9 @@ use std::net::SocketAddr;
 use std::sync::Mutex;
 
 use hotrod_protocol::{
-    AdminFlag, CacheConfig, CacheEvent, CounterConfiguration, CounterType, Error, Expiration,
-    HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, QueryValue, RemoteCache,
-    Storage, TlsConfig, Utf8Marshaller, VersionedResult,
+    AdminFlag, CacheConfig, CacheEvent, ClientBuilder, CounterConfiguration, CounterType, Error,
+    Expiration, HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, QueryValue,
+    RemoteCache, Storage, TlsConfig, Utf8Marshaller, VersionedResult,
 };
 
 /// Larger than any single chunk below, so a roundtrip exercises more
@@ -187,6 +187,50 @@ async fn builder_resolves_connects_and_authenticates_against_a_real_server() {
     // raw value left behind makes it fail whenever it runs after this one.
     cache
         .remove(b"builder-key")
+        .await
+        .expect("remove the test entry");
+}
+
+/// `ClientBuilder::from_uri` with the settings a `hotrod://` URI carries:
+/// a host name, credentials, which default to SCRAM-SHA-512, and the
+/// query keys for the timeout and the retries (ADR 0037).
+#[tokio::test]
+#[ignore]
+async fn builder_from_uri_connects_and_authenticates_against_a_real_server() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let uri = format!(
+        "hotrod://{}:{}@localhost:{}?socket_timeout=10000&max_retries=3",
+        env_or("INFINISPAN_USER", "testuser"),
+        env_or("INFINISPAN_PASS", "testpass"),
+        addr.port()
+    );
+    let client = ClientBuilder::from_uri(&uri)
+        .expect("a valid URI")
+        .connect()
+        .await
+        .expect("connect and authenticate from the URI");
+    assert_eq!(client.timeout(), std::time::Duration::from_secs(10));
+    assert_eq!(client.max_retries(), 3);
+
+    let cache = client.cache("");
+    cache
+        .put(
+            b"uri-key",
+            b"uri-value",
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await
+        .expect("put through a client made from a URI");
+    assert_eq!(
+        cache.get(b"uri-key").await.expect("get").as_deref(),
+        Some(&b"uri-value"[..])
+    );
+    cache
+        .remove(b"uri-key")
         .await
         .expect("remove the test entry");
 }
@@ -542,6 +586,51 @@ async fn tls_scram_authenticated_connection_can_put_get_remove() {
 
     let removed = conn.remove(b"ci-tls-scram-key").await.expect("remove");
     assert!(removed);
+}
+
+/// `hotrods://` with `trust_ca` and `sni_host`: `from_uri` reads the CA
+/// file and checks the server certificate against it and that name
+/// (ADR 0037).
+#[tokio::test]
+#[ignore]
+async fn tls_builder_from_uri_connects_over_tls() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_TLS_ADDR", "127.0.0.1:21222")
+        .parse()
+        .expect("valid socket address");
+    let ca = env_or(
+        "INFINISPAN_TLS_CA_CERT",
+        "../ci/infinispan-tls/generated/ca-cert.pem",
+    );
+    let uri = format!(
+        "hotrods://{}:{}@{}?trust_ca={}&sni_host={}",
+        env_or("INFINISPAN_USER", "testuser"),
+        env_or("INFINISPAN_PASS", "testpass"),
+        addr,
+        ca,
+        env_or("INFINISPAN_TLS_SERVER_NAME", "localhost"),
+    );
+    let client = ClientBuilder::from_uri(&uri)
+        .expect("a valid URI")
+        .connect()
+        .await
+        .expect("connect over TLS from the URI");
+
+    let cache = client.cache("");
+    cache
+        .put(
+            b"ci-tls-uri-key",
+            b"value",
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await
+        .expect("put");
+    assert_eq!(
+        cache.get(b"ci-tls-uri-key").await.expect("get").as_deref(),
+        Some(&b"value"[..])
+    );
+    cache.remove(b"ci-tls-uri-key").await.expect("remove");
 }
 
 /// Same shape as `listener_receives_created_and_removed_events_in_order`,

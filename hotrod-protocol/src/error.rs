@@ -114,6 +114,13 @@ pub enum Error {
     #[error("invalid cluster configuration: {0}")]
     InvalidClusterConfig(String),
 
+    /// `ClientBuilder::from_uri` was given a malformed `hotrod://` or
+    /// `hotrods://` URI, or one whose settings contradict each other.
+    /// The message never quotes the password or the token. See
+    /// `docs/adr/0037-hotrod-uri.md`.
+    #[error("invalid Hot Rod URI: {0}")]
+    InvalidUri(String),
+
     /// `Transaction::commit` was rolled back: either a key was
     /// modified since this transaction read it (write-skew), or the
     /// server could not even start preparing because another

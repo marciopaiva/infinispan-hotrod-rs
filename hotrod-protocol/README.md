@@ -63,6 +63,20 @@ cache
 let value = cache.get(b"key").await?;
 ```
 
+The same setup fits in one `hotrod://` URI, the format the Java, Go and
+.NET clients share; `hotrods://` connects over TLS. The doc comment on
+`ClientBuilder::from_uri` lists the query keys it accepts:
+
+```rust
+use hotrod_protocol::ClientBuilder;
+
+let client = ClientBuilder::from_uri(
+    "hotrods://user:password@cache-1.example.com,cache-2.example.com?trust_ca=/etc/ca.pem",
+)?
+.connect()
+.await?;
+```
+
 A `RemoteCache` can also register a client listener, delivered on its
 own dedicated connection as `CacheEvent`s pulled one at a time. A
 later `HotRodClient::switch_to_cluster` call (or automatic failover)
