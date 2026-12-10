@@ -205,6 +205,24 @@ client's own code, so the "Validated" column applies to them.
 * `bench/`: a small Rust benchmark harness, dev-only, not published.
 * `fuzz/`: fuzz targets for the wire-level parsers (`cargo fuzz`).
 
+## Related repositories
+
+The PHP and framework packages live in their own repositories, because
+Packagist and crates.io take a package's versions from its repository's
+tags. All of them sit on top of this one.
+
+| Repository | What it is | Install |
+| --- | --- | --- |
+| [infinispan-php](https://github.com/marciopaiva/infinispan-php) | The PIE package for the extension in `php-ext/`, and the prebuilt binaries each release ships | `pie install marciopaiva/infinispan-php` |
+| [infinispan-stubs](https://github.com/marciopaiva/infinispan-stubs) | Stubs of the extension's classes, for IDEs, PHPStan and Psalm | `composer require --dev marciopaiva/infinispan-stubs` |
+| [infinispan-psr](https://github.com/marciopaiva/infinispan-psr) | PSR-16 and PSR-6 caches and a PHP session handler, for any framework or none | `composer require marciopaiva/infinispan-psr` |
+| [infinispan-laravel](https://github.com/marciopaiva/infinispan-laravel) | Laravel cache store, atomic locks and session driver | `composer require marciopaiva/infinispan-laravel` |
+| [infinispan-symfony](https://github.com/marciopaiva/infinispan-symfony) | Symfony cache adapter, session handler and lock store, with a bundle | `composer require marciopaiva/infinispan-symfony` |
+| [laravel-rust-infinispan](https://github.com/marciopaiva/laravel-rust-infinispan) | Cache and session drivers for [Laravel for Rust](https://laravel.com/rust), on `hotrod-protocol` directly, with no PHP involved | `cargo add laravel-rust-infinispan` |
+
+The PHP packages need the extension; `infinispan-stubs` only describes
+it.
+
 ## Documentation
 
 * [Architecture Decision Records](docs/adr/): the record of what was
