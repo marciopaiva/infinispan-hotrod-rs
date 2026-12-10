@@ -188,7 +188,7 @@ client's own code, so the "Validated" column applies to them.
 - The PHP extension leaves out server-side listener filters and
   converters, two administration calls (configuration attribute update
   and alias assignment) and tracing. Its prebuilt binaries are for Linux
-  only.
+  and macOS; Windows is not supported.
 
 ## Layout
 

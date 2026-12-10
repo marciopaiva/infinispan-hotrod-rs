@@ -9,6 +9,14 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-09
+
+### Added
+
+- Prebuilt binaries for macOS 12 or newer, on Apple Silicon and Intel,
+  for PHP 8.2 to 8.5, non-thread-safe (ADR 0035, #188). The extension's
+  code is unchanged; a build script passes the linker flag macOS needs.
+
 ## [0.6.1] - 2026-12-09
 
 ### Fixed
