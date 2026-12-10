@@ -1,7 +1,7 @@
 [package]
 # The PHP module takes its name from the package: `extension=infinispan`.
 name = "infinispan"
-version = "0.6.2"
+version = "0.6.3"
 edition = "2021"
 rust-version = "1.88"
 description = "PHP extension bridging hotrod-protocol into PHP userland"

@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-10
+
 ### Changed
 
 - The Linux glibc binaries need glibc 2.28 or newer, down from 2.36, so
