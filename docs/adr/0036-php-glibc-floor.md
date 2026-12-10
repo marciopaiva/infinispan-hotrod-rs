@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed. Waiting for the maintainer's decision on decision 1.
+Accepted on 2026-12-10. Each decision below is taken as recommended:
+zig links the glibc builds against glibc 2.28.
 
 ## Context
 
@@ -44,7 +45,7 @@ not its version, so one binary per PHP version, CPU and thread-safety
 mode serves every glibc it loads on. A lower floor changes no asset
 name.
 
-## Decisions to make
+## Decisions
 
 ### 1. How to build for an older glibc
 
@@ -101,12 +102,9 @@ same way. Step 1 of the implementation builds and load-tests it on
 
 ## Consequences
 
-If decision 1 is taken as recommended:
-
 * The glibc binaries load on RHEL 8 and 9, their rebuilds, Amazon
   Linux 2023, Debian 11 and 12, and Ubuntu 22.04 and newer. The READMEs
   say glibc 2.28 or newer.
 * The release toolchain gains zig, pinned, used only to link the glibc
   builds. musl and macOS builds do not change.
-* Whatever the decision, the READMEs stop saying 2.36: the binaries
-  already need only 2.34.
+* The READMEs stop saying 2.36, which was never the real floor.
