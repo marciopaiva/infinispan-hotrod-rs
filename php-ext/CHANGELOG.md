@@ -9,6 +9,14 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Changed
+
+- The Linux glibc binaries need glibc 2.28 or newer, down from 2.36, so
+  they load on RHEL 8 and 9 and their rebuilds, Debian 11 and Ubuntu
+  20.04. They are still built in the Debian 12 images; zig links them
+  against glibc 2.28 (ADR 0036). CI loads them on Rocky Linux 8 and on
+  Red Hat's UBI 8 and 9 PHP images.
+
 ## [0.6.2] - 2026-12-09
 
 ### Added

@@ -299,10 +299,10 @@ pie install marciopaiva/infinispan-php
 ```
 
 PIE 1.6.0 or newer installs a prebuilt binary for PHP 8.2 to 8.5 on Linux
-(x86_64 and arm64, glibc 2.36+ or musl, thread-safe or not) and on
-macOS (Apple Silicon and Intel, with the Xcode Command Line Tools). The
-package
-and its release workflow live in
+(x86_64 and arm64, glibc 2.28+ or musl, thread-safe or not) and on
+macOS (Apple Silicon and Intel, with the Xcode Command Line Tools).
+glibc 2.28 covers RHEL 8 and its rebuilds, Debian 11 and Ubuntu 20.04
+and newer. The package and its release workflow live in
 [marciopaiva/infinispan-php](https://github.com/marciopaiva/infinispan-php).
 
 ## Stubs for IDEs and static analysis
