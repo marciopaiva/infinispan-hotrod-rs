@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-10
+
+### Changed
+
+- The crate now lists keywords, categories, a homepage and a
+  documentation link, so crates.io can file it under caching, database
+  and network programming. The code is unchanged from 0.9.2.
+
 ## [0.9.2] - 2026-12-08
 
 ### Fixed
