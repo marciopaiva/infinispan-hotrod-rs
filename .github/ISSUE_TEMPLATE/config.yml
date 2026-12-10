@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea
+    url: https://github.com/marciopaiva/infinispan-hotrod-rs/discussions
+    about: Ask how to use the Rust client, the PHP extension or the framework packages, or share an idea before it becomes an issue.

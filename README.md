@@ -225,6 +225,13 @@ C++ client (`php-hotrod`, unmaintained since its first commits). Neither
 implements the binary protocol in a language-native way, and neither is
 maintained.
 
+## Questions and bug reports
+
+Ask questions and share ideas in
+[Discussions](https://github.com/marciopaiva/infinispan-hotrod-rs/discussions),
+for the Rust client, the PHP extension and the framework packages
+alike. Report bugs as [issues](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/new/choose).
+
 ## License
 
 Dual licensed under MIT or Apache-2.0, at your option. See `LICENSE-MIT`

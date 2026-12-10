@@ -1,0 +1,25 @@
+name: Feature request
+description: Something the client or the PHP extension does not do yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you are trying to do
+      description: The problem you want to solve, not only the API you have in mind. If the Java client or another Infinispan client already does it, say which call.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: Your workaround, if any.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - hotrod-protocol (Rust)
+        - infinispan PHP extension
+        - A framework package
+        - Not sure

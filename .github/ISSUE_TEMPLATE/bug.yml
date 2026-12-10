@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - hotrod-protocol (Rust)
+        - infinispan PHP extension
+        - infinispan-laravel, infinispan-symfony or infinispan-psr
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. A short script that shows it helps most.
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Infinispan server version and topology (single node, cluster, cross-site). For Rust, the crate version and rustc. For PHP, the extension version (`php --re infinispan | head -1`), PHP version, NTS or ZTS, and how it runs (FPM, CLI, FrankenPHP, Octane).
+      placeholder: |
+        Infinispan 16.0, 3-node cluster
+        infinispan extension 0.6.2, PHP 8.4 NTS, PHP-FPM on Debian 12
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and CPU
+      placeholder: Alpine 3.22 on arm64, macOS 15 on Apple Silicon
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors and logs
+      description: The exception or error message, and the server log around it if you have it.
+      render: text
