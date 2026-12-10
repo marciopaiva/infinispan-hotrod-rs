@@ -30,7 +30,6 @@ esac
 os=linux
 so=target/release/libinfinispan.so
 strip_flags=
-target=
 if [ "$(uname -s)" = Darwin ]; then
     # PIE calls the macOS C library bsdlibc. The deployment target lets
     # the binary load on macOS 12 and newer, not only on the build
@@ -62,21 +61,27 @@ else
     libc=glibc
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends curl ca-certificates build-essential clang libclang-dev zip python3-pip >/dev/null
-    # Only the final link goes through zig, which resolves glibc symbols
-    # against the versions the floor has. bindgen and the C compiler stay
-    # the image's: cargo-zigbuild hands bindgen zig's headers, and this
-    # libclang crashes on them. An explicit target keeps build scripts,
-    # which run here, on the image's own linker.
+    # Only the links go through zig, which resolves glibc symbols against
+    # the versions the floor has. bindgen and the C compiler stay the
+    # image's: cargo-zigbuild hands bindgen zig's headers, and this
+    # libclang crashes on them. Rust passes an erratum workaround for
+    # Cortex-A53 to every arm64 link, which zig's linker does not know,
+    # so the wrapper drops it, as cargo-zigbuild does.
     pip3 install -q --break-system-packages "ziglang==$zig_version"
     case $arch in
-        x86_64) target=x86_64-unknown-linux-gnu zig_target=x86_64-linux-gnu ;;
-        arm64) target=aarch64-unknown-linux-gnu zig_target=aarch64-linux-gnu ;;
+        x86_64) zig_target=x86_64-linux-gnu triple=X86_64_UNKNOWN_LINUX_GNU ;;
+        arm64) zig_target=aarch64-linux-gnu triple=AARCH64_UNKNOWN_LINUX_GNU ;;
     esac
-    printf '#!/bin/sh\nexec python3 -m ziglang cc -target %s.%s "$@"\n' \
-        "$zig_target" "$glibc_floor" > /usr/local/bin/zig-cc-glibc
+    cat > /usr/local/bin/zig-cc-glibc <<EOF
+#!/bin/sh
+for arg do
+    shift
+    [ "\$arg" = -Wl,--fix-cortex-a53-843419 ] || set -- "\$@" "\$arg"
+done
+exec python3 -m ziglang cc -target $zig_target.$glibc_floor "\$@"
+EOF
     chmod +x /usr/local/bin/zig-cc-glibc
-    export "CARGO_TARGET_$(echo "$target" | tr a-z- A-Z_)_LINKER=zig-cc-glibc"
-    so=target/$target/release/libinfinispan.so
+    export "CARGO_TARGET_${triple}_LINKER=zig-cc-glibc"
 fi
 
 if ! command -v cargo >/dev/null 2>&1; then
@@ -84,7 +89,7 @@ if ! command -v cargo >/dev/null 2>&1; then
     . "$HOME/.cargo/env"
 fi
 
-cargo build -p infinispan --release ${target:+--target "$target"}
+cargo build -p infinispan --release
 
 if [ "$os" = linux ] && [ "$libc" = glibc ]; then
     newest=$(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n1)
