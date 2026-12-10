@@ -76,8 +76,31 @@ $cache->getMultiple(['a', 'b']);                    // ['a' => ..., 'b' => null]
 | `oauth_token` | none | A token from an OAuth 2.0 provider, for SASL OAUTHBEARER, instead of `username` and `password`. |
 | `clusters` | none | Alternate clusters to fail over to when every server of the current one fails: an array from a name to its servers, as in `servers`. |
 | `server_failure_timeout` | client default | Seconds a failed server is skipped before it is tried again; `0` never skips one. |
+| `uri` | none | A `hotrod://` or `hotrods://` URI, the format the other Infinispan clients take, in place of the options it covers. See below. |
 
 An unknown or mistyped option throws `ValueError`.
+
+#### Connecting with a URI
+
+One string can hold the servers, the credentials and the TLS files, the
+way the Java, Go and .NET clients take it (ADR 0037):
+
+```php
+$client = new Infinispan\Client([
+    'uri' => 'hotrods://app:s%40cret@cache-1,cache-2:11322?trust_ca=/etc/ca.pem',
+]);
+```
+
+`hotrods` connects over TLS, a port defaults to 11222, and the user name
+and password are percent-encoded (`rawurlencode`). The query accepts
+`sasl_mechanism`, `token`, `socket_timeout` (milliseconds), `max_retries`,
+`sni_host`, `trust_ca`, `client_cert` and `client_key`, with the Java
+names as synonyms; any other key throws `ValueError`.
+
+Options can add what the URI leaves out, for example the password, so
+it stays out of the URI, or a `timeout`. A setting given both ways
+throws `ValueError`: `servers` and `tls` always clash with `uri`, and
+the credential options clash when the URI has credentials.
 
 ### `Infinispan\Cache`
 

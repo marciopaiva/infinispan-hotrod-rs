@@ -127,7 +127,7 @@ use, and whether the PHP extension exposes it.
 | Authentication: PLAIN, SCRAM-SHA-512, DIGEST-SHA-256, OAUTHBEARER | Yes | Yes | Partial (PLAIN, SCRAM-SHA-512 and DIGEST-SHA-256 are; OAUTHBEARER has no OAuth provider in the CI fixture yet, so it is fake-server tested only) | Yes (`sasl_mechanism` and `oauth_token` options; the live tests use SCRAM-SHA-512 only) |
 | Authentication: GSSAPI | Yes | No ([#9](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/9)) | n/a | No |
 | TLS and mutual TLS | Yes | Yes | Yes | Yes (`tls` option) |
-| Setup from a `hotrod://` or `hotrods://` URI | Yes | Yes (`ClientBuilder::from_uri`, ADR 0037) | Yes | No (planned: a `uri` option) |
+| Setup from a `hotrod://` or `hotrods://` URI | Yes | Yes (`ClientBuilder::from_uri`, ADR 0037) | Yes | Yes (`uri` option) |
 | Cluster topology tracking, hash-aware routing | Yes | Yes | Yes | Yes (the client's own routing) |
 | Configurable retry policy, per-node circuit breaker | Yes | Yes | No (no live test injects a mid-operation node failure yet; the ambiguous-execution-on-retry semantics in `docs/adr/0011-retry-policy-and-node-health.md` are documented, not failure-tested against a real server) | Yes (`max_retries` and `server_failure_timeout` options) |
 | Client listeners (cache events) | Yes | Yes | Yes | Yes (`Cache::listen`, a blocking poll; no server-side filters or converters, see ADR 0033) |

@@ -69,6 +69,10 @@ impl Client {
     /// - `timeout`: seconds, default 5, for connecting and each operation.
     /// - `max_retries`: how often a failed operation is retried on
     ///   another node.
+    /// - `uri`: a `hotrod://` or `hotrods://` URI, as the other Infinispan
+    ///   clients take, in place of the options it covers. An option may
+    ///   add what the URI leaves out, but a setting given both ways
+    ///   throws `ValueError`.
     ///
     /// The connection is opened here, so an unreachable server or wrong
     /// credentials fail at construction. An unknown or mistyped option
