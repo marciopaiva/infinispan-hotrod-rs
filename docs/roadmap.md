@@ -322,28 +322,30 @@ of them actually costing something, rather than preemptively.
 The PHP bridge is where this project can be more than "one more Hot Rod
 client." The recommendation was to design it around three integrations
 that make it easy to adopt inside existing PHP frameworks, rather than
-mirroring the Rust API method by method. All three are done, in two
+mirroring the Rust API method by method. All three are done, in three
 Composer packages that sit on the extension:
 
 * ~~A `Psr\SimpleCache\CacheInterface` (PSR-16) implementation~~
-  (done). It ships in
+  (done), with a PSR-6 pool next to it, in
+  [`marciopaiva/infinispan-psr`](https://github.com/marciopaiva/infinispan-psr),
+  which needs no framework.
   [`marciopaiva/infinispan-laravel`](https://github.com/marciopaiva/infinispan-laravel)
-  and works outside a Laravel application, though installing it pulls
-  in Laravel's cache components. A package of its own, with no framework
-  dependency, is still an option if people ask for one.
+  builds on it for its cache store.
 * ~~A Symfony Cache adapter~~ (done), in
   [`marciopaiva/infinispan-symfony`](https://github.com/marciopaiva/infinispan-symfony),
   with a session handler, a lock store and a bundle that wires them.
 * ~~A PHP session handler~~ (done), as the Laravel session driver and
   the Symfony session handler. Both map the session lifetime onto the
-  entry's lifespan. A bare `session_set_save_handler` handler for
-  applications without a framework is not written yet.
+  entry's lifespan. `infinispan-psr` has a plain
+  `session_set_save_handler` handler for applications without a
+  framework.
 
 The extension also brought the rest of the client to PHP: listeners as
 a blocking poll and a near cache that drains its invalidations before
 every read (ADR 0033), plus transactions, iteration, streaming, query,
 counters and multimaps (ADR 0032). Prebuilt binaries install with PIE
-on Linux. macOS and Windows binaries are open.
+on Linux, thread-safe ones included for FrankenPHP (ADR 0034), and on
+macOS (ADR 0035). Windows is out of scope (ADR 0031).
 
 Async Rust does not need to become async PHP: the extension can run
 Tokio internally while exposing a synchronous PHP API, the same way any
