@@ -1,10 +1,11 @@
 //! The options array a PHP `Infinispan\Client` is built from.
 
+use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
 use ext_php_rs::exception::PhpResult;
 use ext_php_rs::types::{ZendHashTable, Zval};
-use hotrod_protocol::{HotRodClient, TlsConfig};
+use hotrod_protocol::{ClientBuilder, HotRodClient, TlsConfig};
 
 use crate::errors::invalid;
 
@@ -14,10 +15,15 @@ use crate::errors::invalid;
 /// able to reconnect, so it has no `Debug` and is never logged.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Settings {
+    /// Set when the client comes from a `hotrod://` URI (ADR 0037); its
+    /// builder then supplies the servers, and TLS and credentials when
+    /// the URI has them.
+    pub(crate) uri: Option<UriSource>,
     pub(crate) servers: Vec<String>,
     pub(crate) auth: Option<Auth>,
     pub(crate) tls: Option<Tls>,
-    pub(crate) timeout_millis: u64,
+    /// `None` when the URI sets the timeout itself.
+    pub(crate) timeout_millis: Option<u64>,
     pub(crate) max_retries: Option<usize>,
     /// Alternate clusters to fail over to, by name, each with its seed
     /// servers as `host:port`.
@@ -25,6 +31,52 @@ pub(crate) struct Settings {
     /// `None` keeps the client's default; `Some(None)` disables
     /// quarantining a failed server.
     pub(crate) server_failure_timeout_millis: Option<Option<u64>>,
+}
+
+/// A `uri` option, parsed once into a builder: the files it names are
+/// read then, so a reconnect after a fork does not depend on them, as
+/// with `Tls`. Two sources are the same client when their URIs are equal.
+#[derive(Clone)]
+pub(crate) struct UriSource {
+    uri: String,
+    builder: ClientBuilder,
+}
+
+impl PartialEq for UriSource {
+    fn eq(&self, other: &Self) -> bool {
+        self.uri == other.uri
+    }
+}
+
+impl Eq for UriSource {}
+
+impl Hash for UriSource {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.uri.hash(state);
+    }
+}
+
+/// The keys of a URI's query, as written. Only used to tell whether the
+/// URI already sets something an option would set too; `from_uri` has
+/// validated the URI by the time this runs.
+fn uri_query_keys(uri: &str) -> Vec<&str> {
+    let query = uri.split_once('?').map_or("", |(_, query)| query);
+    query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| pair.split_once('=').map_or(pair, |(key, _)| key))
+        .collect()
+}
+
+/// Whether a URI carries credentials: a user name before the hosts, or a
+/// `token` or `sasl_mechanism` key.
+fn uri_has_credentials(uri: &str) -> bool {
+    let rest = uri.split_once("://").map_or("", |(_, rest)| rest);
+    let authority = rest.split(['/', '?']).next().unwrap_or("");
+    authority.contains('@')
+        || uri_query_keys(uri)
+            .iter()
+            .any(|key| matches!(*key, "token" | "sasl_mechanism"))
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -55,6 +107,7 @@ pub(crate) struct Tls {
 }
 
 const KNOWN: &[&str] = &[
+    "uri",
     "servers",
     "username",
     "password",
@@ -87,11 +140,55 @@ impl Settings {
     pub(crate) fn from_options(options: &ZendHashTable) -> PhpResult<Self> {
         reject_unknown(options, KNOWN, "")?;
 
-        let servers = match options.get("servers") {
-            None => vec!["127.0.0.1:11222".to_owned()],
-            Some(value) => strings(value, "servers")?,
+        let uri = match optional_string(options, "uri")? {
+            None => None,
+            Some(uri) => {
+                let builder = ClientBuilder::from_uri(&uri)
+                    .map_err(|err| invalid(format!("option `uri`: {err}")))?;
+                Some(UriSource { uri, builder })
+            }
         };
-        if servers.is_empty() {
+        // A setting may come from the URI or from an option, never from
+        // both, so which one wins is never a question (ADR 0037).
+        if let Some(UriSource { uri, .. }) = &uri {
+            let keys = uri_query_keys(uri);
+            let given = |option: &str| options.get(option).is_some_and(|value| !value.is_null());
+            let clash = |option: &str, why: &str| {
+                invalid(format!(
+                    "option `{option}` cannot be combined with `uri`, which {why}"
+                ))
+            };
+            if given("servers") {
+                return Err(clash("servers", "names the servers"));
+            }
+            if given("tls") {
+                return Err(clash("tls", "decides TLS with its scheme"));
+            }
+            if uri_has_credentials(uri) {
+                for option in ["username", "password", "sasl_mechanism", "oauth_token"] {
+                    if given(option) {
+                        return Err(clash(option, "carries credentials"));
+                    }
+                }
+            }
+            if given("timeout")
+                && keys
+                    .iter()
+                    .any(|key| matches!(*key, "socket_timeout" | "connect_timeout"))
+            {
+                return Err(clash("timeout", "sets the timeout"));
+            }
+            if given("max_retries") && keys.contains(&"max_retries") {
+                return Err(clash("max_retries", "sets max_retries"));
+            }
+        }
+
+        let servers = match (&uri, options.get("servers")) {
+            (Some(_), _) => Vec::new(),
+            (None, None) => vec!["127.0.0.1:11222".to_owned()],
+            (None, Some(value)) => strings(value, "servers")?,
+        };
+        if uri.is_none() && servers.is_empty() {
             return Err(invalid("option `servers` must name at least one server"));
         }
 
@@ -141,13 +238,23 @@ impl Settings {
             },
         };
 
+        let uri_sets_timeout = uri.as_ref().is_some_and(|source| {
+            uri_query_keys(&source.uri)
+                .iter()
+                .any(|key| matches!(*key, "socket_timeout" | "connect_timeout"))
+        });
         let timeout = match options.get("timeout") {
-            None => 5.0,
-            Some(value) => value
-                .double()
-                .or_else(|| value.long().map(|n| n as f64))
-                .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
-                .ok_or_else(|| invalid("option `timeout` must be a positive number of seconds"))?,
+            None if uri_sets_timeout => None,
+            None => Some(5.0),
+            Some(value) => Some(
+                value
+                    .double()
+                    .or_else(|| value.long().map(|n| n as f64))
+                    .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+                    .ok_or_else(|| {
+                        invalid("option `timeout` must be a positive number of seconds")
+                    })?,
+            ),
         };
 
         let max_retries = match options.get("max_retries") {
@@ -196,10 +303,11 @@ impl Settings {
         };
 
         Ok(Self {
+            uri,
             servers,
             auth,
             tls,
-            timeout_millis: (timeout * 1000.0).ceil() as u64,
+            timeout_millis: timeout.map(|seconds| (seconds * 1000.0).ceil() as u64),
             max_retries,
             clusters,
             server_failure_timeout_millis,
@@ -207,9 +315,13 @@ impl Settings {
     }
 
     pub(crate) async fn connect(&self) -> hotrod_protocol::Result<HotRodClient> {
-        let mut builder = HotRodClient::builder()
-            .servers(self.servers.iter().cloned())
-            .timeout(Duration::from_millis(self.timeout_millis));
+        let mut builder = match &self.uri {
+            Some(source) => source.builder.clone(),
+            None => HotRodClient::builder().servers(self.servers.iter().cloned()),
+        };
+        if let Some(timeout) = self.timeout_millis {
+            builder = builder.timeout(Duration::from_millis(timeout));
+        }
         if let Some(max_retries) = self.max_retries {
             builder = builder.max_retries(max_retries);
         }
@@ -336,6 +448,20 @@ mod tests {
             Some(Mechanism::DigestSha256)
         );
         assert_eq!(parse_mechanism("GSSAPI"), None);
+    }
+
+    #[test]
+    fn reads_the_query_keys_and_credentials_of_a_uri() {
+        assert_eq!(
+            uri_query_keys("hotrod://h?socket_timeout=1&max_retries=2&"),
+            ["socket_timeout", "max_retries"]
+        );
+        assert!(uri_query_keys("hotrod://h").is_empty());
+        assert!(uri_has_credentials("hotrod://u:p@h"));
+        assert!(uri_has_credentials("hotrod://h?token=t"));
+        assert!(uri_has_credentials("hotrod://h?sasl_mechanism=PLAIN"));
+        assert!(!uri_has_credentials("hotrod://h,i:11322?max_retries=1"));
+        assert!(!uri_has_credentials("hotrods://h/?trust_ca=/a@b.pem"));
     }
 
     #[test]

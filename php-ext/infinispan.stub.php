@@ -16,6 +16,7 @@ class Client
 {
     /**
      * @param array{
+     *     uri?: string,
      *     servers?: string|list<string>,
      *     username?: string,
      *     password?: string,

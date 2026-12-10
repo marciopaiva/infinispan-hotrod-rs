@@ -9,6 +9,14 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Added
+
+- A `uri` option: `new Infinispan\Client(['uri' => 'hotrod://...'])`
+  sets up the client from a `hotrod://` or `hotrods://` URI, the format
+  the Java, Go and .NET clients share. Other options can add what the
+  URI leaves out; a setting given both ways throws `ValueError`
+  (ADR 0037, #225).
+
 ## [0.6.3] - 2026-12-10
 
 ### Changed
