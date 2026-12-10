@@ -115,6 +115,8 @@ major distribution. The code keeps its process-wide state behind
 FrankenPHP can be added later, as a CI target, without a redesign.
 macOS follows when there is demand; Windows is out of scope.
 
+macOS binaries came later, in ADR 0035.
+
 ### 6. Distribution
 
 **Recommended:** PIE (PHP Installer for Extensions, the PHP
