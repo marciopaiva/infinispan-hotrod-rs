@@ -29,8 +29,9 @@ with PIE (see [Install with PIE](#install-with-pie)).
 ## Requirements
 
 - PHP 8.2 or newer on Linux, non-thread-safe (the PHP-FPM default) or
-  thread-safe (FrankenPHP). CI tests PHP 8.2 to 8.5, and the
-  thread-safe build in FrankenPHP.
+  thread-safe (FrankenPHP), or on macOS 12 or newer, non-thread-safe.
+  CI tests PHP 8.2 to 8.5, the thread-safe build in FrankenPHP, and
+  the macOS builds without a server.
 - Infinispan 15.0 or newer.
 - To build: Rust 1.88 or newer, `clang`, and the PHP development
   headers (`php8.x-dev` on Debian and Ubuntu).
@@ -298,7 +299,9 @@ pie install marciopaiva/infinispan-php
 ```
 
 PIE 1.6.0 or newer installs a prebuilt binary for PHP 8.2 to 8.5 on Linux
-(x86_64 and arm64, glibc 2.36+ or musl, thread-safe or not). The package
+(x86_64 and arm64, glibc 2.36+ or musl, thread-safe or not) and on
+macOS (Apple Silicon and Intel, with the Xcode Command Line Tools). The
+package
 and its release workflow live in
 [marciopaiva/infinispan-php](https://github.com/marciopaiva/infinispan-php).
 
