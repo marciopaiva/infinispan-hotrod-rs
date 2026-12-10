@@ -64,10 +64,13 @@ without the password.
 new Infinispan\Client(['uri' => getenv('INFINISPAN_URI'), 'timeout' => 2]);
 ```
 
-`uri` may sit next to the other options. A setting given both ways, for
-example `servers` with a URI that has hosts, or `tls` with `hotrods`,
-throws `InvalidArgumentException`, so which value wins is never a
-question. The Laravel and Symfony packages do not change until someone
+`uri` may sit next to the other options, which add what the URI
+leaves out: the password, for example, so it stays out of the URI. A
+setting given both ways throws `ValueError`, as every invalid option
+does, so which value wins is never a question. A URI always names the
+servers and decides TLS, so `servers` and `tls` always clash with it;
+the credential options clash when the URI has credentials, and
+`timeout` and `max_retries` when its query sets them. The Laravel and Symfony packages do not change until someone
 asks for an `INFINISPAN_URI` there.
 
 ### 3. Syntax
