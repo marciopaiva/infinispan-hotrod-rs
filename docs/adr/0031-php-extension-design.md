@@ -134,7 +134,7 @@ PHP development headers, documented for those who want it.
   glibc and musl. They are named
   `php_infinispan-{version}_php{X.Y}-{arch}-linux-{libc}-nts.zip`, with
   `infinispan.so` inside. The glibc builds use Debian 12 images, so they
-  need glibc 2.36 or newer.
+  need glibc 2.36 or newer. ADR 0036 later lowered that floor to 2.28.
 * Packagist takes a package's versions from its repository's tags, and
   this repository's tags belong to `hotrod-protocol`. So the PIE package
   lives in a separate repository, `marciopaiva/infinispan-php`, holding

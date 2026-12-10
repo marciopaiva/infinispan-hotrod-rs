@@ -5,8 +5,9 @@ name: PHP extension binaries
 # expects (ADR 0031, decision 6; ADR 0034 for the thread-safe builds).
 # Each build runs in the official php Docker image through `docker run`,
 # since JavaScript actions cannot run inside an Alpine container. The
-# Debian 12 images set the glibc floor at 2.36. The macOS builds
-# (ADR 0035) run on the runner itself, with PHP from setup-php.
+# glibc builds run in the Debian 12 images but link against glibc 2.28,
+# and load on RHEL 8 (ADR 0036). The macOS builds (ADR 0035) run on the
+# runner itself, with PHP from setup-php.
 on:
   pull_request:
     paths:
@@ -61,6 +62,33 @@ jobs:
               echo "loads in a clean $(php -r "echo PHP_VERSION;") image"
             '
           done
+
+      # The glibc floor exists for these systems (ADR 0036): RHEL 8 and 9
+      # with Red Hat's own PHP, and Rocky Linux 8 with PHP from Remi.
+      - name: Load on RHEL-family systems
+        if: matrix.libc == 'glibc' && matrix.ts == 'nts'
+        run: |
+          load='
+            mkdir /tmp/ext && cd /tmp/ext
+            php -r "\$z = new PharData(glob(\"/dist/*.zip\")[0]); \$z->extractTo(\"/tmp/ext\");"
+            php -d extension=/tmp/ext/infinispan.so -r "
+              try { new Infinispan\Client([\"servers\" => \"127.0.0.1:1\", \"timeout\" => 1]); exit(1); }
+              catch (Infinispan\ConnectionException \$e) { echo \"loads with PHP \", PHP_VERSION, PHP_EOL; }
+            "
+          '
+          echo "== rockylinux:8, PHP ${{ matrix.php }} from Remi"
+          docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:8 sh -euc "
+            dnf install -y -q epel-release >/dev/null
+            dnf install -y -q https://rpms.remirepo.net/enterprise/remi-release-8.rpm >/dev/null
+            dnf module enable -y -q php:remi-${{ matrix.php }} >/dev/null
+            dnf install -y -q php-cli >/dev/null
+            $load"
+          if [ "${{ matrix.php }}" = 8.2 ]; then
+            for image in registry.access.redhat.com/ubi8/php-82 registry.access.redhat.com/ubi9/php-82; do
+              echo "== $image"
+              docker run --rm -v "$PWD/dist:/dist:ro" "$image" sh -euc "$load"
+            done
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
