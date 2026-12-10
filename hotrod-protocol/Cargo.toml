@@ -8,7 +8,11 @@ rust-version = "1.88"
 description = "Pure Rust client for the Infinispan/Red Hat Data Grid Hot Rod binary protocol"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/marciopaiva/infinispan-hotrod-rs"
+homepage = "https://github.com/marciopaiva/infinispan-hotrod-rs"
+documentation = "https://docs.rs/hotrod-protocol"
 readme = "README.md"
+keywords = ["infinispan", "hotrod", "cache", "data-grid", "client"]
+categories = ["caching", "database", "network-programming", "asynchronous"]
 
 [features]
 # Exposes a handful of pub(crate) parsers through thin pub wrappers in
