@@ -6,6 +6,16 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `ClientBuilder::from_uri` sets up a client from a `hotrod://` or
+  `hotrods://` URI, the format the Java, Go and .NET clients share:
+  several hosts, percent-encoded credentials, and query keys for the
+  SASL mechanism, the timeout, the retries and the TLS files, with the
+  Java and Go names as synonyms. An unknown key is an error, and no
+  error quotes the password (ADR 0037, #225).
+- `Error::InvalidUri`, for a URI `from_uri` cannot use.
+
 ## [0.9.3] - 2026-12-10
 
 ### Changed

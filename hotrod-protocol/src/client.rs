@@ -39,6 +39,7 @@
 //! this PR's review caught that `ClientInner`'s locks had not.
 
 mod builder;
+mod uri;
 
 pub use builder::ClientBuilder;
 
