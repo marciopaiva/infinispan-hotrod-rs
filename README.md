@@ -60,7 +60,7 @@ results behind this.
 
 ```toml
 [dependencies]
-hotrod-protocol = "0.9"
+hotrod-protocol = "0.10"
 tokio = { version = "1", features = ["full"] }
 ```
 
