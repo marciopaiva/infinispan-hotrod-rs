@@ -1,0 +1,34 @@
+[id='rust_sasl_mechanisms_{context}']
+= Authentication mechanisms
+
+The client authenticates with SASL.
+Choose the mechanism with the builder method that matches it:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_connecting.rs[tag=mechanisms,indent=0]
+----
+
+[%header,cols="1,1,3"]
+|===
+| Mechanism | Builder method | Use it when
+
+| `SCRAM-SHA-512`
+| `scram`
+| The usual choice: the password never travels, and the server keeps a salted hash of it.
+
+| `DIGEST-SHA-256`
+| `digest`
+| The server is configured for digest authentication.
+
+| `PLAIN`
+| `plain`
+| The server checks passwords against an external store.
+Use it over TLS only: the password travels as is.
+
+| `OAUTHBEARER`
+| `oauthbearer`
+| An OAuth 2.0 provider, such as Keycloak, issues tokens for the server.
+|===
+
+The client does not support `GSSAPI` (Kerberos) or `EXTERNAL`.

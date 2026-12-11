@@ -200,6 +200,10 @@ client's own code, so the "Validated" column applies to them.
 * `php-ext/`: a PHP extension built with
   [`ext-php-rs`](https://github.com/davidcole1340/ext-php-rs) that bridges
   `hotrod-protocol` into PHP.
+* `documentation/`: the user guides in AsciiDoc, starting with the
+  [Rust client guide](documentation/titles/rust-client/rust-client.adoc)
+  (ADR 0039). `ci/build-guides.sh` builds them into HTML, and each
+  release attaches that HTML as a zip.
 * `docs/`: [Architecture Decision Records](docs/adr/) for how each
   phase was scoped, and a [roadmap](docs/roadmap.md) proposal for
   what is left.

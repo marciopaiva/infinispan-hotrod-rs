@@ -50,3 +50,26 @@ jobs:
       - name: Stop Infinispan
         if: always()
         run: ci/infinispan/teardown.sh
+
+  # Attaches the HTML guides to the release as a zip, as the Go client
+  # does (ADR 0039). Only for a published release: a manual run has no
+  # release to attach to.
+  guides:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install asciidoctor
+        run: sudo gem install asciidoctor -v 2.0.26 --no-document
+
+      - name: Build and attach the guides
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          ci/build-guides.sh target/guides
+          (cd target && zip -qr "../infinispan-hotrod-guides-$TAG.zip" guides)
+          gh release upload "$TAG" "infinispan-hotrod-guides-$TAG.zip" --clobber

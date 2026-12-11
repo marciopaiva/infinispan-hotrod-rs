@@ -1,0 +1,38 @@
+[id='rust_querying_{context}']
+= Querying with Ickle
+
+Ickle queries find entries by the fields of their values.
+The values must be Protobuf messages whose schema the server knows.
+
+.Prerequisites
+
+* A cache whose values are Protobuf messages, with the `application/x-protostream` encoding.
+
+.Procedure
+
+. Register the schema and run a query with parameters:
++
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=query,indent=0]
+----
+. To page through a large result, stream it:
++
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=query-stream,indent=0]
+----
+. To delete the entries that match, run a statement:
++
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=query-statement,indent=0]
+----
+
+A query that selects whole entities returns each one as Protobuf bytes; decode them with the marshaller of your schema, or query through a typed cache.
+A projection returns `QueryRow::Columns` with scalar values.
+`stream` repeats the query with a growing offset, so a page can see changes made between pages.
+
+.Additional resources
+
+* link:{query_docs}[Querying {brandname} caches]

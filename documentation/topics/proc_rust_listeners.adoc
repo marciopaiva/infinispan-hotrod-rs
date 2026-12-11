@@ -1,0 +1,18 @@
+[id='rust_listeners_{context}']
+= Listening to cache events
+
+Register a client listener to learn when entries are created, modified, removed or expire.
+
+.Procedure
+
+. Register the listener and read its events:
++
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=listener,indent=0]
+----
+
+Each listener has its own connection, and the server pushes events to it.
+`next` waits for the next event; `next_timeout` gives up after a while, so you can do other work between events.
+`listen_with` takes a `ListenOptions`: which events to receive, whether to receive the current entries first, and the filter and converter factories deployed on the server.
+`close` removes the listener from the server.

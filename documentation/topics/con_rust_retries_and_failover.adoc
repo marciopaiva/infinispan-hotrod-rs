@@ -1,0 +1,23 @@
+[id='rust_retries_and_failover_{context}']
+= Retries and failover
+
+When an operation fails because a server is down or does not answer in time, the client tries it on the next owner of the key, then on the other servers it knows, up to `max_retries` times.
+A server that fails is skipped for `server_failure_timeout`, 30 seconds by default, so later operations do not wait on it again.
+
+[WARNING]
+====
+A write that timed out may still have been applied on the server before the client tried it elsewhere.
+Use conditional or versioned writes where applying a write twice matters.
+====
+
+A client can also know other clusters, for example a backup site.
+When no server of the active cluster answers, the client switches to the next cluster.
+You can also switch yourself:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_connecting.rs[tag=failover,indent=0]
+----
+
+A listener registered on the old cluster ends with `Error::ListenerClusterSwitched`.
+Register it again on the new one.

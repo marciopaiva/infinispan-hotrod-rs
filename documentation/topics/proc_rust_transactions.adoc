@@ -1,0 +1,23 @@
+[id='rust_transactions_{context}']
+= Grouping writes in a transaction
+
+A transaction applies a group of writes together, or none of them.
+
+.Prerequisites
+
+* A transactional cache, configured with `<transaction mode="NON_XA"/>`.
+
+.Procedure
+
+. Begin a transaction, read and write through it, and commit:
++
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=transaction,indent=0]
+----
+
+Writes stay in the client until `commit`, which sends them in one prepare and commit exchange.
+`commit` fails with `Error::TransactionRolledBack` or `Error::TransactionCommitFailed` if another client changed an entry you read in the transaction; none of the writes apply, and you retry the whole transaction.
+`rollback`, or dropping the transaction, discards the writes.
+
+The client supports one-phase `NON_XA` transactions; it does not take part in XA transactions or recovery.

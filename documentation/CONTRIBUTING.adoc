@@ -1,0 +1,60 @@
+= Writing the guides
+:brandname: Infinispan
+
+The guides follow the rules of the {brandname} documentation, which come from Red Hat modular documentation.
+This page lists them, with the terms this repository adds.
+`docs/adr/0039-asciidoc-guides.md` records why the guides are organized this way.
+
+== Organization
+
+A title is one guide: `titles/<guide>/<guide>.adoc` sets the attributes and includes `stories.adoc`.
+A story, `stories/assembly_*.adoc`, is one user journey: it sets `:context:` and includes topics.
+A topic, `topics/{con,proc,ref}_*.adoc`, is one of three types:
+
+* `con_`: a concept, what something is and why it matters.
+* `proc_`: a procedure, numbered steps under a `.Procedure` heading.
+* `ref_`: a reference, tables and option lists.
+
+Every topic starts with an id that carries the context, `[id='descriptive_name_{context}']`, so the same topic can appear in more than one guide.
+Topics the Rust and PHP guides share have no language prefix in their name; the others start with `rust_` or `php_`.
+
+== Examples
+
+Rust examples are programs in `hotrod-protocol/examples/`, built by `cargo clippy --all-targets`, so an example that stops compiling fails the build.
+A topic includes one region of a program, marked with `// tag::name[]` and `// end::name[]`:
+
+[source,asciidoc]
+......
+[source,rust,options="nowrap"]
+----
+\include::{rust_examples}/guide_cache_operations.rs[tag=basic,indent=0]
+----
+......
+
+PHP examples are files in `topics/code_examples/`, checked with `php -l`.
+
+== Writing style
+
+* Active voice, present tense, second person ("you"); never "we" or "I".
+* No contractions: "do not", not "don't".
+* American English spelling.
+* One sentence per line.
+* `{brandname}` instead of the product name.
+* Backticks for file paths, types, functions, options and commands.
+* Numbers below 10 in words, 10 and above in numerals.
+* "For example" and "that is", not their Latin abbreviations.
+* No long dashes: a full stop, a colon or a semicolon does the work.
+* Admonitions are `NOTE`, `TIP`, `IMPORTANT` or `WARNING` blocks.
+
+== Terminology
+
+* *Hot Rod*: two words, the binary protocol.
+* *Cache*: the remote data structure; not "map" or "store".
+* *Near cache*: two words, the local copy the client keeps.
+* *Ickle*: the query language, capitalized.
+* *Put, get, remove*: the verbs for cache operations.
+
+== Building
+
+`ci/build-guides.sh` builds the HTML into `target/guides`, failing on any warning.
+CI runs the same script, so a broken include or reference fails the pull request.

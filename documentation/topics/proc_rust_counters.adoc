@@ -1,0 +1,17 @@
+[id='rust_counters_{context}']
+= Using distributed counters
+
+Counters are numbers the whole cluster shares.
+A strong counter is exact and can have bounds; a weak counter is faster under contention but has no compare-and-swap.
+
+.Procedure
+
+. Define a counter once, then update it from anywhere:
++
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=counters,indent=0]
+----
+
+A bounded strong counter rejects an update that would cross a bound with `Error::CounterOutOfBounds`.
+`listen` on a counter returns its changes as they happen.

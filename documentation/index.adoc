@@ -1,0 +1,8 @@
+include::topics/attributes/community-attributes.adoc[]
+
+= {brandname} Hot Rod clients for Rust and PHP
+:icons: font
+
+This repository holds a Rust client for the {brandname} Hot Rod protocol and a PHP extension built on it.
+
+* link:titles/rust-client/rust-client.html[{hr_rust} guide]: the `hotrod-protocol` crate.

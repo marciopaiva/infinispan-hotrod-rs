@@ -1,0 +1,19 @@
+[id='rust_adding_the_crate_{context}']
+= Adding the crate
+
+Add `{crate}` and Tokio to your project.
+
+.Prerequisites
+
+* Rust 1.88 or later.
+
+.Procedure
+
+. Add the dependencies to `Cargo.toml`:
++
+[source,toml]
+----
+[dependencies]
+hotrod-protocol = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+----

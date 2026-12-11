@@ -1,0 +1,14 @@
+ifdef::context[:parent-context: {context}]
+[id='rust_administration']
+:context: rust_administration
+= Administration and server tasks
+
+Manage caches and run tasks on the server from the client.
+
+include::{topics}/proc_rust_administration.adoc[leveloffset=+1]
+
+include::{topics}/proc_rust_server_tasks.adoc[leveloffset=+1]
+
+// Restore the parent context.
+ifdef::parent-context[:context: {parent-context}]
+ifndef::parent-context[:!context:]

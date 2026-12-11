@@ -1,0 +1,28 @@
+[id='rust_request_flags_{context}']
+= Request flags
+
+Flags change what the server does for an operation.
+`with_flags` returns a handle to the same cache that sends the flags with each of its operations; the original handle sends none.
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_cache_operations.rs[tag=flags,indent=0]
+----
+
+[%header,cols="1,3"]
+|===
+| Flag | Effect
+
+| `Flags::SKIP_CACHE_LOAD`
+| Do not read the entry from a cache store when it is not in memory.
+
+| `Flags::SKIP_INDEXING`
+| Do not update the indexes of the cache, so queries do not see the write until the entry is indexed again.
+
+| `Flags::SKIP_LISTENER_NOTIFICATION`
+| Do not notify client listeners.
+Near caches learn of changes through a listener too, so they keep the old value.
+|===
+
+The flags apply to reads, writes, removes, the `get_and_` and versioned methods, `contains_key`, `get_all`, `put_all`, `size` and `clear`.
+Streams, iteration, queries, listeners and transactions do not take them.

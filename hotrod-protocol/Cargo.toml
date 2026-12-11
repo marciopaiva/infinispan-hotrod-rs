@@ -11,6 +11,9 @@ repository = "https://github.com/marciopaiva/infinispan-hotrod-rs"
 homepage = "https://github.com/marciopaiva/infinispan-hotrod-rs"
 documentation = "https://docs.rs/hotrod-protocol"
 readme = "README.md"
+# The guide examples (ADR 0039) build in this repository but are not
+# part of the published crate.
+exclude = ["examples/"]
 keywords = ["infinispan", "hotrod", "cache", "data-grid", "client"]
 categories = ["caching", "database", "network-programming", "asynchronous"]
 

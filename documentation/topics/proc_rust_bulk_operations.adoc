@@ -1,0 +1,15 @@
+[id='rust_bulk_operations_{context}']
+= Reading and writing in bulk
+
+Use `put_all` and `get_all` to move many entries in one call.
+
+.Procedure
+
+. Write several entries and read them back:
++
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_cache_operations.rs[tag=bulk,indent=0]
+----
+
+`get_all` returns a map with the keys it found.

@@ -1,0 +1,23 @@
+[id='rust_previous_values_{context}']
+= Getting the previous value
+
+A plain `put` or `remove` does not return the value it replaced, which saves sending it over the network.
+When you need that value, use the `get_and_` methods, the equivalent of the `FORCE_RETURN_VALUE` flag of the Java client.
+
+.Procedure
+
+. Write and get back what was there:
++
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_cache_operations.rs[tag=previous,indent=0]
+----
+
+Each method returns `None` when there was no value.
+`get_and_replace` also returns `None`, and stores nothing, when the key does not exist.
+
+[NOTE]
+====
+The server sends a missing previous value as an empty one, so an empty value you stored also comes back as `None`.
+The Java client behaves the same way.
+====
