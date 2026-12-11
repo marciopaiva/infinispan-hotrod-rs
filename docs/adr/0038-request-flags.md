@@ -63,6 +63,11 @@ response, value and metadata (`Codec40.returnPossiblePrevValue`), which
    They set the flag themselves and return the previous value. The
    metadata that comes with it is read and dropped; a caller who needs
    the version has `get_with_version` and the `_if_unmodified` methods.
+   When the key had no value, the server still answers `0x03`, with
+   empty metadata and an empty value (`Encoder4x.valueResponse`), so an
+   empty previous value is `None`. A stored empty value reads as `None`
+   too, as in the Java client, whose unmarshaller turns empty bytes into
+   `null`.
    `TypedCache` gets the same three, returning `Option<V>`. They respect
    the handle's other flags.
 
@@ -89,8 +94,10 @@ response, value and metadata (`Codec40.returnPossiblePrevValue`), which
 
 * The changes add to the public API and break nothing (ADR 0027), so
   they ship in a minor release.
-* Transactions, the near cache, multimaps, counters, queries and
-  iteration do not take flags. A flagged handle's `near_cache` and
+* The flags go with the per-entry operations, the `get_and_*` and
+  versioned ones, `get_all`, `put_all`, `size` and `clear`. Streams,
+  transactions, the near cache, multimaps, counters, queries, tasks,
+  listeners and iteration do not take flags. A flagged handle's `near_cache` and
   `begin_transaction` behave as the unflagged cache's.
 * `SKIP_LISTENER_NOTIFICATION` also hides a write from near caches,
   which learn of changes through a listener. The doc comment on
