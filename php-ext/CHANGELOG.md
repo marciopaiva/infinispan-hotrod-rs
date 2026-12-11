@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
 ### Added
 
 - A `uri` option: `new Infinispan\Client(['uri' => 'hotrod://...'])`
