@@ -43,6 +43,7 @@ mod counter;
 mod counter_listener;
 mod digest;
 mod error;
+mod flags;
 mod hash;
 mod header;
 mod health;
@@ -76,6 +77,7 @@ pub use counter::{
 };
 pub use counter_listener::{CounterEvent, CounterListener, CounterState};
 pub use error::{Error, MarshallingSide, Result};
+pub use flags::Flags;
 pub use iteration::{CacheIterator, IterationEntry, IterationOptions};
 pub use listener::{CacheEvent, CacheEventInterests, CacheListener, ListenOptions, ServerFactory};
 pub use marshall::{BytesMarshaller, Marshaller, Utf8Marshaller};

@@ -72,6 +72,55 @@ impl RemoteCache {
         }
     }
 
+    /// Stores `value` under `key` and returns the value it replaced, if
+    /// any: the Java client's `put` with `FORCE_RETURN_VALUE`
+    /// (`docs/adr/0038-request-flags.md`). Costs the previous value's
+    /// transfer, so `put` stays the default. An empty previous value
+    /// reads as `None`, as in the Java client: the server sends a
+    /// missing one as empty.
+    pub async fn get_and_put(
+        &self,
+        key: &[u8],
+        value: &[u8],
+        lifespan: Expiration,
+        max_idle: Expiration,
+    ) -> Result<Option<Vec<u8>>> {
+        let op = Operation::GetAndPut(key.to_vec(), value.to_vec(), lifespan, max_idle);
+        match self.call(key, op).await? {
+            OperationResult::Get(previous) => Ok(previous),
+            _ => unreachable!("Operation::GetAndPut always yields OperationResult::Get"),
+        }
+    }
+
+    /// Replaces the value of an existing key and returns the value it
+    /// replaced. `None` means the key was absent and nothing was stored,
+    /// as `replace` returning `false`.
+    pub async fn get_and_replace(
+        &self,
+        key: &[u8],
+        value: &[u8],
+        lifespan: Expiration,
+        max_idle: Expiration,
+    ) -> Result<Option<Vec<u8>>> {
+        let op = Operation::GetAndReplace(key.to_vec(), value.to_vec(), lifespan, max_idle);
+        match self.call(key, op).await? {
+            OperationResult::Get(previous) => Ok(previous),
+            _ => unreachable!("Operation::GetAndReplace always yields OperationResult::Get"),
+        }
+    }
+
+    /// Removes `key` and returns the value it had; `None` when it was
+    /// absent.
+    pub async fn get_and_remove(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        match self
+            .call(key, Operation::GetAndRemove(key.to_vec()))
+            .await?
+        {
+            OperationResult::Get(previous) => Ok(previous),
+            _ => unreachable!("Operation::GetAndRemove always yields OperationResult::Get"),
+        }
+    }
+
     pub async fn get_with_version(&self, key: &[u8]) -> Result<Option<VersionedValue>> {
         let op = Operation::GetWithVersion(key.to_vec());
         match self.call(key, op).await? {

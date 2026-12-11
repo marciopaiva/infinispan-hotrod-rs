@@ -15,6 +15,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
   Java and Go names as synonyms. An unknown key is an error, and no
   error quotes the password (ADR 0037, #225).
 - `Error::InvalidUri`, for a URI `from_uri` cannot use.
+- `get_and_put`, `get_and_replace` and `get_and_remove` on `RemoteCache`
+  and `TypedCache` return the value a write replaced, the Java client's
+  `FORCE_RETURN_VALUE` (ADR 0038, #223).
+- `Flags` and `RemoteCache::with_flags` (and `TypedCache::with_flags`):
+  a handle that sends `SKIP_CACHE_LOAD`, `SKIP_INDEXING` or
+  `SKIP_LISTENER_NOTIFICATION` with each of its cache operations, as
+  the Java client's `withFlags` does.
 
 ## [0.9.3] - 2026-12-10
 

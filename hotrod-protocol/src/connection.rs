@@ -26,6 +26,7 @@
 //! connection then fails fast with `Error::PoisonedConnection` instead of
 //! touching an already desynced stream.
 
+use crate::flags::Flags;
 use std::future::Future;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -135,6 +136,11 @@ pub struct HotRodConnection {
     /// Cleared by `take_pending_topology_update`.
     pending_topology_update: Option<TopologyUpdate>,
     timeout: Duration,
+    /// The request flags of the cache handle whose operation runs now
+    /// (`docs/adr/0038-request-flags.md`). `RemoteCache` sets them
+    /// before each operation and clears them after, so a pooled
+    /// connection never carries one handle's flags into another's.
+    request_flags: Flags,
     /// Set before a request is written, cleared only once its response has
     /// been read in full. See the module docs for what this guards against.
     poisoned: bool,
@@ -284,6 +290,7 @@ impl HotRodConnection {
             topology_id,
             pending_topology_update: None,
             timeout,
+            request_flags: Flags::NONE,
             poisoned: false,
         })
     }
@@ -425,11 +432,30 @@ impl HotRodConnection {
         })
     }
 
+    /// Sets the request flags for the operations that follow, until the
+    /// next call. Only `RemoteCache`'s dispatch calls this.
+    pub(crate) fn set_request_flags(&mut self, flags: Flags) {
+        self.request_flags = flags;
+    }
+
     async fn write_and_read_header(
         &mut self,
         cache_name: &[u8],
         opcode: OpCode,
         body: &[u8],
+    ) -> Result<(u64, crate::header::ResponseHeader)> {
+        self.write_and_read_header_with(cache_name, opcode, body, 0)
+            .await
+    }
+
+    /// `write_and_read_header` with `extra_flags` added to the handle's
+    /// flags, for the `get_and_*` operations' `FORCE_RETURN_VALUE`.
+    async fn write_and_read_header_with(
+        &mut self,
+        cache_name: &[u8],
+        opcode: OpCode,
+        body: &[u8],
+        extra_flags: u32,
     ) -> Result<(u64, crate::header::ResponseHeader)> {
         let message_id = self.next_message_id;
         self.next_message_id += 1;
@@ -466,6 +492,7 @@ impl HotRodConnection {
             self.topology_id,
             body,
             media_type,
+            self.request_flags.bits() | extra_flags,
         )
         .await?;
         if let Some(update) = &header.topology_update {

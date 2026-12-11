@@ -16,6 +16,7 @@
 //! `NearCachedCache` leaves most of `RemoteCache` untouched rather
 //! than reimplementing it.
 
+use crate::flags::Flags;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::ops::Deref;
@@ -175,6 +176,63 @@ impl<MK: Marshaller, MV: Marshaller> TypedCache<MK, MV> {
     pub async fn remove(&self, key: &MK::Value) -> Result<bool> {
         let key_bytes = self.marshall_key(key)?;
         self.cache.remove(&key_bytes).await
+    }
+
+    /// `RemoteCache::with_flags`, keeping the marshallers: without it,
+    /// `Deref` would hand back an untyped `RemoteCache`.
+    pub fn with_flags(&self, flags: Flags) -> Self {
+        Self {
+            cache: self.cache.with_flags(flags),
+            key_marshaller: self.key_marshaller.clone(),
+            value_marshaller: self.value_marshaller.clone(),
+        }
+    }
+
+    /// `RemoteCache::get_and_put`, typed.
+    pub async fn get_and_put(
+        &self,
+        key: &MK::Value,
+        value: &MV::Value,
+        lifespan: Expiration,
+        max_idle: Expiration,
+    ) -> Result<Option<MV::Value>> {
+        let key_bytes = self.marshall_key(key)?;
+        let value_bytes = self.marshall_value(value)?;
+        let previous = self
+            .cache
+            .get_and_put(&key_bytes, &value_bytes, lifespan, max_idle)
+            .await?;
+        self.unmarshall_previous(previous)
+    }
+
+    /// `RemoteCache::get_and_replace`, typed.
+    pub async fn get_and_replace(
+        &self,
+        key: &MK::Value,
+        value: &MV::Value,
+        lifespan: Expiration,
+        max_idle: Expiration,
+    ) -> Result<Option<MV::Value>> {
+        let key_bytes = self.marshall_key(key)?;
+        let value_bytes = self.marshall_value(value)?;
+        let previous = self
+            .cache
+            .get_and_replace(&key_bytes, &value_bytes, lifespan, max_idle)
+            .await?;
+        self.unmarshall_previous(previous)
+    }
+
+    /// `RemoteCache::get_and_remove`, typed.
+    pub async fn get_and_remove(&self, key: &MK::Value) -> Result<Option<MV::Value>> {
+        let key_bytes = self.marshall_key(key)?;
+        let previous = self.cache.get_and_remove(&key_bytes).await?;
+        self.unmarshall_previous(previous)
+    }
+
+    fn unmarshall_previous(&self, previous: Option<Vec<u8>>) -> Result<Option<MV::Value>> {
+        previous
+            .map(|bytes| self.unmarshall_value(&bytes))
+            .transpose()
     }
 
     pub async fn get_with_version(

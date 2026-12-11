@@ -77,6 +77,21 @@ let client = ClientBuilder::from_uri(
 .await?;
 ```
 
+`get_and_put`, `get_and_replace` and `get_and_remove` return the value
+a write replaced, as the Java client's `FORCE_RETURN_VALUE` flag does.
+`with_flags` gives a handle that sends request flags with each of its
+operations, such as skipping the cache store or the listeners:
+
+```rust
+use hotrod_protocol::Flags;
+
+let previous = cache
+    .get_and_put(b"key", b"new", Expiration::Default, Expiration::Default)
+    .await?;
+let quiet = cache.with_flags(Flags::SKIP_CACHE_LOAD | Flags::SKIP_LISTENER_NOTIFICATION);
+quiet.remove(b"key").await?;
+```
+
 A `RemoteCache` can also register a client listener, delivered on its
 own dedicated connection as `CacheEvent`s pulled one at a time. A
 later `HotRodClient::switch_to_cluster` call (or automatic failover)

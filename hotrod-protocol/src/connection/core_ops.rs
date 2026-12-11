@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 
 use crate::error::Result;
+use crate::flags::Flags;
 use crate::header::OpCode;
 use crate::varint::read_vint;
 use crate::wire::{
@@ -127,6 +128,74 @@ impl HotRodConnection {
                 .write_and_read_header(&cache_name, OpCode::Remove, &body)
                 .await?;
             Ok(!header.status.is_not_exist())
+        })
+        .await;
+        self.end_operation(result.is_ok());
+        result
+    }
+
+    /// Stores `value` under `key` and returns the value it replaced, if
+    /// any (`docs/adr/0038-request-flags.md`).
+    pub async fn get_and_put(
+        &mut self,
+        key: &[u8],
+        value: &[u8],
+        lifespan: Expiration,
+        max_idle: Expiration,
+    ) -> Result<Option<Vec<u8>>> {
+        let body = key_value_body(key, value, lifespan, max_idle);
+        self.write_returning_previous(OpCode::Put, &body).await
+    }
+
+    /// Replaces the value of an existing key and returns the value it
+    /// replaced; `None`, with nothing stored, when the key is absent.
+    pub async fn get_and_replace(
+        &mut self,
+        key: &[u8],
+        value: &[u8],
+        lifespan: Expiration,
+        max_idle: Expiration,
+    ) -> Result<Option<Vec<u8>>> {
+        let body = key_value_body(key, value, lifespan, max_idle);
+        self.write_returning_previous(OpCode::Replace, &body).await
+    }
+
+    /// Removes `key` and returns the value it had; `None` when it was
+    /// absent.
+    pub async fn get_and_remove(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        let mut body = Vec::new();
+        write_array(&mut body, key);
+        self.write_returning_previous(OpCode::Remove, &body).await
+    }
+
+    /// Sends one write with `FORCE_RETURN_VALUE` and reads the previous
+    /// value off a `0x03` or `0x04` response. From protocol 4.0 it comes
+    /// with the entry's metadata, as in `GetWithMetadata`
+    /// (`Codec40.returnPossiblePrevValue`); the metadata is read and
+    /// dropped. Any other status carries no body.
+    ///
+    /// When the key had no value the server still answers `0x03`, with
+    /// empty metadata and an empty value (`Encoder4x` writes a missing
+    /// entry that way), so an empty previous value is `None`. A stored
+    /// empty value reads as `None` too, as in the Java client, whose
+    /// unmarshaller turns empty bytes into `null`.
+    async fn write_returning_previous(
+        &mut self,
+        opcode: OpCode,
+        body: &[u8],
+    ) -> Result<Option<Vec<u8>>> {
+        self.begin_operation()?;
+        let timeout = self.timeout;
+        let result = with_timeout(timeout, async {
+            let cache_name = self.cache_name.clone();
+            let (_message_id, header) = self
+                .write_and_read_header_with(&cache_name, opcode, body, Flags::FORCE_RETURN_VALUE)
+                .await?;
+            if !header.status.has_previous() {
+                return Ok(None);
+            }
+            let previous = self.read_versioned_value().await?.value;
+            Ok((!previous.is_empty()).then_some(previous))
         })
         .await;
         self.end_operation(result.is_ok());
