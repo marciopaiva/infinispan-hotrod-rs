@@ -177,12 +177,38 @@ pub(crate) fn write_request_header(
     topology_id: i32,
     media_type: RequestMediaType,
 ) {
+    write_request_header_with_flags(
+        buf,
+        message_id,
+        cache_name,
+        opcode,
+        intelligence,
+        topology_id,
+        media_type,
+        0,
+    );
+}
+
+/// `write_request_header` with the request flags set
+/// (`docs/adr/0038-request-flags.md`): only the cache operations send
+/// any, so the listener requests keep the shorter call.
+#[allow(clippy::too_many_arguments)] // the header's fields, as in `write_and_read_header`
+pub(crate) fn write_request_header_with_flags(
+    buf: &mut Vec<u8>,
+    message_id: u64,
+    cache_name: &[u8],
+    opcode: OpCode,
+    intelligence: ClientIntelligence,
+    topology_id: i32,
+    media_type: RequestMediaType,
+    flags: u32,
+) {
     buf.push(REQUEST_MAGIC);
     write_vlong(buf, message_id);
     buf.push(PROTOCOL_VERSION);
     buf.push(opcode as u8);
     write_array(buf, cache_name);
-    write_vint(buf, 0); // flags: none set in phase 1
+    write_vint(buf, flags);
     buf.push(intelligence.as_byte());
     write_vint(buf, topology_id as u32);
     match media_type {
@@ -311,9 +337,10 @@ pub(crate) async fn write_and_read_header<S: AsyncRead + AsyncWrite + Unpin>(
     topology_id: i32,
     body: &[u8],
     media_type: RequestMediaType,
+    flags: u32,
 ) -> Result<ResponseHeader> {
     let mut request = Vec::with_capacity(32 + body.len());
-    write_request_header(
+    write_request_header_with_flags(
         &mut request,
         message_id,
         cache_name,
@@ -321,6 +348,7 @@ pub(crate) async fn write_and_read_header<S: AsyncRead + AsyncWrite + Unpin>(
         intelligence,
         topology_id,
         media_type,
+        flags,
     );
     request.extend_from_slice(body);
 
@@ -363,6 +391,36 @@ pub(crate) async fn write_request<S: AsyncWrite + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_carries_the_request_flags_after_the_cache_name() {
+        let mut buf = Vec::new();
+        write_request_header_with_flags(
+            &mut buf,
+            1,
+            b"c",
+            OpCode::Put,
+            ClientIntelligence::Basic,
+            -1,
+            RequestMediaType::None,
+            0x0021,
+        );
+        // magic, message id, version, opcode, cache name (length 1, "c"),
+        // then the flags as a vInt.
+        assert_eq!(buf[6], 0x21);
+        let mut plain = Vec::new();
+        write_request_header(
+            &mut plain,
+            1,
+            b"c",
+            OpCode::Put,
+            ClientIntelligence::Basic,
+            -1,
+            RequestMediaType::None,
+        );
+        assert_eq!(plain[6], 0x00);
+        assert_eq!(plain.len(), buf.len());
+    }
 
     #[test]
     #[allow(clippy::vec_init_then_push)]

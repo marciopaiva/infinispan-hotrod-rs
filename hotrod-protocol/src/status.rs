@@ -29,6 +29,16 @@ impl Status {
     const NODE_SUSPECTED: u8 = 0x87;
     const ILLEGAL_LIFECYCLE_STATE: u8 = 0x88;
 
+    /// True when the response carries the previous value, which a write
+    /// sent with `FORCE_RETURN_VALUE` gets when there was one (`0x03` or
+    /// `0x04`), mirroring `HotRodConstants.hasPrevious`.
+    pub(crate) fn has_previous(self) -> bool {
+        matches!(
+            self.0,
+            Self::SUCCESS_WITH_PREVIOUS | Self::NOT_EXECUTED_WITH_PREVIOUS
+        )
+    }
+
     pub(crate) fn is_success(self) -> bool {
         matches!(self.0, Self::SUCCESS | Self::SUCCESS_WITH_PREVIOUS)
     }

@@ -9,6 +9,7 @@
 //! `HotRodClient`'s own locking, not behind a borrow this type would have
 //! to serialize.
 
+use crate::flags::Flags;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
@@ -58,6 +59,9 @@ enum Operation {
     PutIfAbsent(Vec<u8>, Vec<u8>, Expiration, Expiration),
     Replace(Vec<u8>, Vec<u8>, Expiration, Expiration),
     Remove(Vec<u8>),
+    GetAndPut(Vec<u8>, Vec<u8>, Expiration, Expiration),
+    GetAndReplace(Vec<u8>, Vec<u8>, Expiration, Expiration),
+    GetAndRemove(Vec<u8>),
     GetWithVersion(Vec<u8>),
     ReplaceIfUnmodified(Vec<u8>, Vec<u8>, u64, Expiration, Expiration),
     RemoveIfUnmodified(Vec<u8>, u64),
@@ -106,6 +110,9 @@ impl Operation {
             Operation::PutIfAbsent(..) => "put_if_absent",
             Operation::Replace(..) => "replace",
             Operation::Remove(_) => "remove",
+            Operation::GetAndPut(..) => "get_and_put",
+            Operation::GetAndReplace(..) => "get_and_replace",
+            Operation::GetAndRemove(_) => "get_and_remove",
             Operation::GetWithVersion(_) => "get_with_version",
             Operation::ReplaceIfUnmodified(..) => "replace_if_unmodified",
             Operation::RemoveIfUnmodified(..) => "remove_if_unmodified",
@@ -140,6 +147,32 @@ impl Operation {
             Operation::MultimapContainsValue(..) => "multimap_contains_value",
             Operation::PrepareTransaction(..) => "prepare_transaction",
         }
+    }
+
+    /// Whether a handle's `Flags` go with this operation
+    /// (`docs/adr/0038-request-flags.md`): the per-entry and bulk cache
+    /// operations, `size` and `clear`. Counters, multimaps, queries,
+    /// tasks and transactions never take them.
+    fn takes_flags(&self) -> bool {
+        matches!(
+            self,
+            Operation::Get(_)
+                | Operation::Put(..)
+                | Operation::PutIfAbsent(..)
+                | Operation::Replace(..)
+                | Operation::Remove(_)
+                | Operation::GetAndPut(..)
+                | Operation::GetAndReplace(..)
+                | Operation::GetAndRemove(_)
+                | Operation::GetWithVersion(_)
+                | Operation::ReplaceIfUnmodified(..)
+                | Operation::RemoveIfUnmodified(..)
+                | Operation::ContainsKey(_)
+                | Operation::Size
+                | Operation::Clear
+                | Operation::GetAll(_)
+                | Operation::PutAll(..)
+        )
     }
 }
 
@@ -185,6 +218,14 @@ async fn run_operation(conn: &mut HotRodConnection, op: &Operation) -> Result<Op
             conn.replace(key, value, *lifespan, *max_idle).await?,
         )),
         Operation::Remove(key) => Ok(OperationResult::Bool(conn.remove(key).await?)),
+        Operation::GetAndPut(key, value, lifespan, max_idle) => Ok(OperationResult::Get(
+            conn.get_and_put(key, value, *lifespan, *max_idle).await?,
+        )),
+        Operation::GetAndReplace(key, value, lifespan, max_idle) => Ok(OperationResult::Get(
+            conn.get_and_replace(key, value, *lifespan, *max_idle)
+                .await?,
+        )),
+        Operation::GetAndRemove(key) => Ok(OperationResult::Get(conn.get_and_remove(key).await?)),
         Operation::GetWithVersion(key) => Ok(OperationResult::GetWithVersion(
             conn.get_with_version(key).await?,
         )),
@@ -319,19 +360,52 @@ async fn run_operation(conn: &mut HotRodConnection, op: &Operation) -> Result<Op
 pub struct RemoteCache {
     client: HotRodClient,
     cache_name: String,
+    /// Sent with every operation `Operation::takes_flags` names
+    /// (`docs/adr/0038-request-flags.md`).
+    flags: Flags,
 }
 
 impl std::fmt::Debug for RemoteCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RemoteCache")
             .field("cache_name", &self.cache_name)
+            .field("flags", &self.flags)
             .finish_non_exhaustive()
     }
 }
 
 impl RemoteCache {
     pub(crate) fn new(client: HotRodClient, cache_name: String) -> Self {
-        Self { client, cache_name }
+        Self {
+            client,
+            cache_name,
+            flags: Flags::NONE,
+        }
+    }
+
+    /// A handle to the same cache, over the same client and pool, that
+    /// sends `flags` with each of its operations, retries included
+    /// (`docs/adr/0038-request-flags.md`). The handle's flags are
+    /// exactly `flags`, not added to this handle's: combine them with
+    /// `cache.flags() | ...` to add. This handle keeps its own flags.
+    ///
+    /// The flags go with `get`, `put`, `put_if_absent`, `replace`,
+    /// `remove`, the `get_and_*` and versioned operations,
+    /// `contains_key`, `get_all`, `put_all`, `size` and `clear`. Streams,
+    /// iteration, queries, tasks, listeners, multimaps, counters and
+    /// transactions do not take them, and `near_cache` and
+    /// `begin_transaction` on a flagged handle behave as on a plain one.
+    pub fn with_flags(&self, flags: Flags) -> RemoteCache {
+        RemoteCache {
+            flags,
+            ..self.clone()
+        }
+    }
+
+    /// The flags this handle sends; `Flags::NONE` unless it came from
+    /// `with_flags`.
+    pub fn flags(&self) -> Flags {
+        self.flags
     }
 
     /// Wraps this cache with a bounded, listener-invalidated local cache
@@ -613,7 +687,17 @@ impl RemoteCache {
         op: &Operation,
     ) -> Result<OperationResult> {
         let start = Instant::now();
+        // Set and cleared around the one await, so the connection goes
+        // back to the pool without this handle's flags. A cancelled
+        // operation leaves the connection poisoned, and a poisoned one is
+        // never reused.
+        conn.set_request_flags(if op.takes_flags() {
+            self.flags
+        } else {
+            Flags::NONE
+        });
         let outcome = run_operation(conn, op).await;
+        conn.set_request_flags(Flags::NONE);
         let elapsed = start.elapsed();
         tracing::Span::current().record("duration_us", elapsed.as_micros() as u64);
         let result = outcome?;
@@ -650,10 +734,17 @@ impl RemoteCache {
                 | Operation::PutIfAbsent(..)
                 | Operation::Replace(..)
                 | Operation::ReplaceIfUnmodified(..)
-                | Operation::PutAll(..),
+                | Operation::PutAll(..)
+                | Operation::GetAndPut(..)
+                | Operation::GetAndReplace(..),
                 _,
             ) => stats.record_store(elapsed),
-            (Operation::Remove(_) | Operation::RemoveIfUnmodified(..), _) => {
+            (
+                Operation::Remove(_)
+                | Operation::RemoveIfUnmodified(..)
+                | Operation::GetAndRemove(_),
+                _,
+            ) => {
                 stats.record_remove(elapsed);
             }
             _ => {}
@@ -2047,6 +2138,89 @@ pub(crate) mod tests {
         assert!(
             !subscriber.events.lock().unwrap().is_empty(),
             "a failed operation must still emit an error event"
+        );
+    }
+
+    /// Reads one request like `read_request_opcode`, but returns its
+    /// flags too, and consumes the body of a put, replace or remove.
+    async fn read_flagged_request(stream: &mut tokio::net::TcpStream) -> (u64, u8, u32) {
+        assert_eq!(stream.read_u8().await.unwrap(), 0xA0);
+        let message_id = read_vlong(stream).await.unwrap();
+        let _version = stream.read_u8().await.unwrap();
+        let opcode = stream.read_u8().await.unwrap();
+        let _cache_name = read_array(stream).await.unwrap();
+        let flags = read_vint(stream).await.unwrap();
+        let _intelligence = stream.read_u8().await.unwrap();
+        let _topology_id = read_vint(stream).await.unwrap();
+        crate::wire::skip_media_type(stream).await.unwrap();
+        crate::wire::skip_media_type(stream).await.unwrap();
+        let _additional_params = read_vint(stream).await.unwrap();
+        let _key = read_array(stream).await.unwrap();
+        if opcode != 0x0B {
+            // Default lifespan and max idle: one byte, no durations.
+            let _expiration = stream.read_u8().await.unwrap();
+            let _value = read_array(stream).await.unwrap();
+        }
+        (message_id, opcode, flags)
+    }
+
+    #[tokio::test]
+    async fn flags_go_with_a_handle_and_never_stay_on_the_pooled_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let server_seen = seen.clone();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            for _ in 0..4 {
+                let (id, opcode, flags) = read_flagged_request(&mut stream).await;
+                server_seen.lock().unwrap().push((opcode, flags));
+                let resp = match opcode {
+                    // get_and_put: success with the previous value, an
+                    // immortal entry, version 7.
+                    0x01 if flags & 0x01 != 0 => {
+                        let mut resp = response_header(id, 0x02, 0x03);
+                        resp.push(0x03);
+                        resp.extend_from_slice(&7u64.to_be_bytes());
+                        write_array(&mut resp, b"old");
+                        resp
+                    }
+                    0x01 => response_header(id, 0x02, 0x00),
+                    // get_and_replace on an absent key.
+                    0x07 => response_header(id, 0x08, 0x01),
+                    // get_and_remove on an absent key.
+                    0x0B => response_header(id, 0x0C, 0x02),
+                    other => panic!("unexpected opcode {other:#x}"),
+                };
+                stream.write_all(&resp).await.unwrap();
+            }
+        });
+
+        let cache = client_with_seeds(vec![addr], addr).cache("my-cache");
+        let flagged = cache.with_flags(Flags::SKIP_LISTENER_NOTIFICATION | Flags::SKIP_CACHE_LOAD);
+        assert_eq!(cache.flags(), Flags::NONE);
+
+        let previous = flagged
+            .get_and_put(b"k", b"new", Expiration::Default, Expiration::Default)
+            .await
+            .unwrap();
+        assert_eq!(previous.as_deref(), Some(&b"old"[..]));
+        cache
+            .put(b"k", b"v", Expiration::Default, Expiration::Default)
+            .await
+            .unwrap();
+        let replaced = flagged
+            .get_and_replace(b"k", b"v", Expiration::Default, Expiration::Default)
+            .await
+            .unwrap();
+        assert_eq!(replaced, None);
+        assert_eq!(cache.get_and_remove(b"k").await.unwrap(), None);
+
+        // FORCE_RETURN_VALUE is 0x01, SKIP_CACHE_LOAD 0x08 and
+        // SKIP_LISTENER_NOTIFICATION 0x20.
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [(0x01, 0x29), (0x01, 0x00), (0x07, 0x29), (0x0B, 0x01)]
         );
     }
 }

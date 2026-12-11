@@ -51,7 +51,7 @@ use std::sync::Mutex;
 
 use hotrod_protocol::{
     AdminFlag, CacheConfig, CacheEvent, ClientBuilder, CounterConfiguration, CounterType, Error,
-    Expiration, HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, QueryValue,
+    Expiration, Flags, HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, QueryValue,
     RemoteCache, Storage, TlsConfig, Utf8Marshaller, VersionedResult,
 };
 
@@ -2662,4 +2662,76 @@ async fn statistics_reflects_a_real_sequence_of_operations() {
     );
 
     near.remove(b"ci-near-stats-key").await.expect("cleanup");
+}
+
+#[tokio::test]
+#[ignore]
+async fn get_and_put_get_and_replace_and_get_and_remove_return_the_previous_value() {
+    let _guard = lock_live_server();
+    let cache = connect_client().await.with_flags(Flags::SKIP_CACHE_LOAD);
+    let key = b"ci-previous-key";
+    cache.remove(key).await.expect("cleanup");
+    let d = Expiration::Default;
+
+    assert_eq!(
+        cache.get_and_put(key, b"one", d, d).await.expect("put"),
+        None
+    );
+    assert_eq!(
+        cache
+            .get_and_put(key, b"two", d, d)
+            .await
+            .expect("put again"),
+        Some(b"one".to_vec())
+    );
+    assert_eq!(
+        cache
+            .get_and_replace(key, b"three", d, d)
+            .await
+            .expect("replace"),
+        Some(b"two".to_vec())
+    );
+    assert_eq!(
+        cache.get_and_remove(key).await.expect("remove"),
+        Some(b"three".to_vec())
+    );
+    assert_eq!(cache.get_and_remove(key).await.expect("remove again"), None);
+    assert_eq!(
+        cache
+            .get_and_replace(key, b"four", d, d)
+            .await
+            .expect("replace absent"),
+        None
+    );
+    assert_eq!(cache.get(key).await.expect("get"), None);
+}
+
+#[tokio::test]
+#[ignore]
+async fn skip_listener_notification_hides_a_write_from_a_listener() {
+    let _guard = lock_live_server();
+    let cache = connect_client().await;
+    let quiet = cache.with_flags(Flags::SKIP_LISTENER_NOTIFICATION);
+    let (hidden, seen) = (b"ci-flags-hidden", b"ci-flags-seen");
+    cache.remove(hidden).await.expect("cleanup");
+    cache.remove(seen).await.expect("cleanup");
+
+    let mut listener = cache.listen().await.expect("listen");
+    let d = Expiration::Default;
+    quiet.put(hidden, b"value", d, d).await.expect("quiet put");
+    cache.put(seen, b"value", d, d).await.expect("put");
+
+    // The first event is the plain write's: the flagged one sent none.
+    match listener
+        .next_timeout(std::time::Duration::from_secs(10))
+        .await
+        .expect("open")
+        .expect("ok")
+    {
+        Some(CacheEvent::Created { key, .. }) => assert_eq!(key, seen),
+        other => panic!("expected Created for the plain write, got {other:?}"),
+    }
+    listener.close().await.expect("close");
+    quiet.remove(hidden).await.expect("cleanup");
+    quiet.remove(seen).await.expect("cleanup");
 }
