@@ -18,12 +18,26 @@ use crate::error::{Error, Result};
 use crate::varint::read_vint;
 use crate::wire::read_string;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ClientIntelligence {
-    /// No cluster or hash information. What `HotRodConnection` always sends.
+/// How much of the cluster the server tells the client about, chosen
+/// with `ClientBuilder::client_intelligence`
+/// (`docs/adr/0042-client-intelligence.md`).
+///
+/// `HashDistributionAware`, the default, routes each key straight to
+/// the node that owns it. `Basic` talks only to the configured servers,
+/// which then forward each request to its owner: use it when the
+/// addresses the servers announce are not reachable from the client, as
+/// with a server in a container under Docker Desktop, Podman rootless
+/// or WSL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ClientIntelligence {
+    /// No cluster or hash information: only the configured servers are
+    /// used. What `HotRodConnection`, listeners and near caches always
+    /// send.
     Basic,
-    /// Cluster membership plus per-segment hash ownership. What
-    /// `HotRodClient`'s per-node connections send.
+    /// Cluster membership plus per-segment hash ownership, for routing
+    /// each key to its primary owner.
+    #[default]
     HashDistributionAware,
 }
 

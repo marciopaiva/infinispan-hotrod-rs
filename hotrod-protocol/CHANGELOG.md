@@ -6,6 +6,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `ClientIntelligence` and `ClientBuilder::client_intelligence`, with
+  the URI key `client_intelligence`, as in the Java client. `Basic`
+  keeps the client to the servers it was given, for a server whose
+  announced address the client cannot reach, such as a server in a
+  container under Docker Desktop, Podman without root or WSL. The
+  default, `HashDistributionAware`, is unchanged (ADR 0042).
+
 ## [0.11.0] - 2026-12-12
 
 ### Changed

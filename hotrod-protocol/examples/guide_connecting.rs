@@ -5,7 +5,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use hotrod_protocol::{ClientBuilder, HotRodClient, TlsConfig};
+use hotrod_protocol::{ClientBuilder, ClientIntelligence, HotRodClient, TlsConfig};
 
 #[allow(dead_code)]
 async fn builder() -> hotrod_protocol::Result<HotRodClient> {
@@ -91,6 +91,19 @@ async fn failover(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     println!("active cluster: {}", client.active_cluster_name());
     // end::failover[]
     Ok(())
+}
+
+#[allow(dead_code)]
+async fn basic_intelligence() -> hotrod_protocol::Result<HotRodClient> {
+    // tag::basic-intelligence[]
+    let client = HotRodClient::builder()
+        .server("127.0.0.1:11222")
+        .client_intelligence(ClientIntelligence::Basic)
+        .scram("admin", "password")
+        .connect()
+        .await?;
+    // end::basic-intelligence[]
+    Ok(client)
 }
 
 fn main() {}

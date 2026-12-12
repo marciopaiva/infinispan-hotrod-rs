@@ -12,6 +12,7 @@ use std::time::Duration;
 use super::ClientBuilder;
 use crate::error::{Error, Result};
 use crate::tls::TlsConfig;
+use crate::topology::ClientIntelligence;
 
 /// The Hot Rod port a host without one gets.
 const DEFAULT_PORT: u16 = 11222;
@@ -40,6 +41,7 @@ struct ParsedUri {
     token: Option<String>,
     timeout: Option<Duration>,
     max_retries: Option<usize>,
+    intelligence: Option<ClientIntelligence>,
     server_name: Option<String>,
     trust_ca: Option<String>,
     client_cert: Option<String>,
@@ -57,6 +59,7 @@ impl std::fmt::Debug for ParsedUri {
             .field("mechanism", &self.mechanism)
             .field("timeout", &self.timeout)
             .field("max_retries", &self.max_retries)
+            .field("intelligence", &self.intelligence)
             .field("server_name", &self.server_name)
             .field("trust_ca", &self.trust_ca)
             .field("client_cert", &self.client_cert)
@@ -93,6 +96,7 @@ impl ClientBuilder {
     /// | `token` | the OAUTHBEARER token, given instead of a user name |
     /// | `socket_timeout`, `connect_timeout` | the timeout, in milliseconds |
     /// | `max_retries` | how often a failed operation is retried |
+    /// | `client_intelligence` | `BASIC` or `HASH_DISTRIBUTION_AWARE`, see `ClientBuilder::client_intelligence` |
     /// | `sni_host_name`, `sni_host` | the name the certificate must carry; default the first host |
     /// | `trust_store_file_name`, `trust_ca` | a PEM file of CA certificates; default the OS trust store |
     /// | `client_cert`, `client_key` | PEM files for mutual TLS, both or neither |
@@ -124,6 +128,9 @@ impl ClientBuilder {
         }
         if let Some(max_retries) = parsed.max_retries {
             builder = builder.max_retries(max_retries);
+        }
+        if let Some(intelligence) = parsed.intelligence {
+            builder = builder.client_intelligence(intelligence);
         }
         builder = match (
             parsed.mechanism,
@@ -252,6 +259,7 @@ fn canonical_key(key: &str) -> Option<&'static str> {
         "socket_timeout" => "socket_timeout",
         "connect_timeout" => "connect_timeout",
         "max_retries" => "max_retries",
+        "client_intelligence" => "client_intelligence",
         "sni_host_name" | "sni_host" => "sni_host",
         "trust_store_file_name" | "trust_ca" => "trust_ca",
         "client_cert" => "client_cert",
@@ -308,6 +316,24 @@ fn apply(parsed: &mut ParsedUri, canonical: &str, key: &str, value: String) -> R
                 Some(value.parse().map_err(|_| {
                     invalid(format!("max_retries `{value}` is not a whole number"))
                 })?);
+        }
+        "client_intelligence" => {
+            parsed.intelligence = Some(match value.to_ascii_uppercase().as_str() {
+                "BASIC" => ClientIntelligence::Basic,
+                "HASH_DISTRIBUTION_AWARE" => ClientIntelligence::HashDistributionAware,
+                "TOPOLOGY_AWARE" => {
+                    return Err(invalid(
+                        "client_intelligence TOPOLOGY_AWARE is not supported: use BASIC or \
+                         HASH_DISTRIBUTION_AWARE",
+                    ))
+                }
+                _ => {
+                    return Err(invalid(format!(
+                        "client_intelligence `{value}` is not one of BASIC and \
+                         HASH_DISTRIBUTION_AWARE"
+                    )))
+                }
+            });
         }
         "sni_host" => parsed.server_name = Some(value),
         "trust_ca" => parsed.trust_ca = Some(value),
@@ -499,9 +525,11 @@ mod tests {
         let parsed = parse(
             "hotrods://app:secret@cache?sasl_mechanism=digest-sha-256&socket_timeout=2500\
              &connect_timeout=2500&max_retries=4&sni_host=grid.example.com&trust_ca=/ca.pem\
-             &client_cert=/c.pem&client_key=/k.pem&verify_hostname=true",
+             &client_cert=/c.pem&client_key=/k.pem&verify_hostname=true\
+             &client_intelligence=basic",
         )
         .unwrap();
+        assert_eq!(parsed.intelligence, Some(ClientIntelligence::Basic));
         assert_eq!(parsed.mechanism, Some(Mechanism::Digest));
         assert_eq!(parsed.timeout, Some(Duration::from_millis(2500)));
         assert_eq!(parsed.max_retries, Some(4));
@@ -552,6 +580,11 @@ mod tests {
             ),
             ("hotrod://cache?max_retries", "has no value"),
             ("hotrod://cache?max_retries=x", "whole number"),
+            (
+                "hotrod://cache?client_intelligence=TOPOLOGY_AWARE",
+                "not supported",
+            ),
+            ("hotrod://cache?client_intelligence=smart", "not one of"),
             ("hotrod://cache?socket_timeout=0", "positive number"),
             (
                 "hotrod://cache?socket_timeout=1&connect_timeout=2",

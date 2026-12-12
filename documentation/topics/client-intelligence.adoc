@@ -8,3 +8,22 @@ A read or write then takes one network hop instead of two.
 
 When a node joins or leaves, the server sends the new topology with its next response, and the client starts routing by it.
 You list only a few servers to start from; the client learns the others.
+
+=== Basic Intelligence
+
+The client routes by the addresses the servers announce.
+When the client cannot reach those addresses, set the intelligence to `Basic`:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_connecting.rs[tag=basic-intelligence,indent=0]
+----
+
+With `Basic`, the servers send no topology, and the client sends every request to the servers you list.
+The server then forwards each request to the node that owns the key, which costs one more network hop.
+In a URI, the same setting is `client_intelligence=BASIC`.
+
+A server in a container is the common case.
+It announces the container's own address, which the host cannot reach with Docker Desktop on macOS or Windows, Podman without root, or WSL.
+With the default intelligence, an operation that goes to that address waits for the timeout, and the client then uses the server you listed.
+This happens again each time the client retries the address, about once a minute with the default settings.

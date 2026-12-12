@@ -61,7 +61,7 @@ use crate::pool::{Checkout, ConnectionPool, PooledGuard};
 use crate::remote_cache::RemoteCache;
 use crate::stats::{CacheStatisticsInner, PoolStatistics};
 use crate::tls::TlsConfig;
-use crate::topology::TopologyServer;
+use crate::topology::{ClientIntelligence, TopologyServer};
 use crate::wire::Expiration;
 
 /// Default cap on how many connections `HotRodClient` keeps open to one
@@ -235,6 +235,10 @@ pub(crate) struct ClientInner {
     /// per call to `open_and_authenticate`; see the `tls` module docs and
     /// ADR 0004.
     pub(crate) tls: Option<TlsConfig>,
+    /// Sent on every pooled connection this instance opens: whether the
+    /// server sends the topology to route by (`docs/adr/0042-client-intelligence.md`).
+    /// Fixed for the life of the client.
+    pub(crate) intelligence: ClientIntelligence,
     pub(crate) timeout: RwLock<Duration>,
     /// One statistics counter set per cache name this client has
     /// dispatched an operation for, or had `RemoteCache::statistics`
@@ -413,7 +417,7 @@ impl HotRodClient {
         seed_addrs: &[SocketAddr],
         timeout: Duration,
     ) -> Result<Self> {
-        Self::connect_with(seed_addrs, timeout, None).await
+        Self::connect_with(seed_addrs, timeout, None, ClientIntelligence::default()).await
     }
 
     /// Same as `connect`, but over TLS (ADR 0004,
@@ -423,7 +427,13 @@ impl HotRodClient {
     /// against `tls.ca_certificate` (or the OS trust store), never by
     /// hostname: see the `tls` module docs.
     pub async fn connect_tls(seed_addrs: &[SocketAddr], tls: TlsConfig) -> Result<Self> {
-        Self::connect_with(seed_addrs, DEFAULT_TIMEOUT, Some(tls)).await
+        Self::connect_with(
+            seed_addrs,
+            DEFAULT_TIMEOUT,
+            Some(tls),
+            ClientIntelligence::default(),
+        )
+        .await
     }
 
     /// Same as `connect_tls`, but with a caller-supplied timeout in place
@@ -433,7 +443,13 @@ impl HotRodClient {
         tls: TlsConfig,
         timeout: Duration,
     ) -> Result<Self> {
-        Self::connect_with(seed_addrs, timeout, Some(tls)).await
+        Self::connect_with(
+            seed_addrs,
+            timeout,
+            Some(tls),
+            ClientIntelligence::default(),
+        )
+        .await
     }
 
     /// Dials every seed concurrently, purely to confirm one is reachable
@@ -442,18 +458,20 @@ impl HotRodClient {
     /// since no cache name is known yet at this point; the real pooled
     /// connection for whichever cache a caller opens is opened lazily on
     /// its first operation instead.
-    async fn connect_with(
+    pub(crate) async fn connect_with(
         seed_addrs: &[SocketAddr],
         timeout: Duration,
         tls: Option<TlsConfig>,
+        intelligence: ClientIntelligence,
     ) -> Result<Self> {
         let mut attempts = JoinSet::new();
         for (index, &addr) in seed_addrs.iter().enumerate() {
             let tls_for_task = tls.clone();
             attempts.spawn(async move {
-                let result = HotRodConnection::connect_hash_aware(
+                let result = HotRodConnection::connect_for_client(
                     addr,
                     "",
+                    intelligence,
                     DEFAULT_TOPOLOGY_ID,
                     timeout,
                     tls_for_task.as_ref(),
@@ -480,6 +498,7 @@ impl HotRodClient {
                         pools: RwLock::new(HashMap::new()),
                         auth: RwLock::new(None),
                         tls,
+                        intelligence,
                         timeout: RwLock::new(timeout),
                         cache_stats: RwLock::new(HashMap::new()),
                         node_health: NodeHealth::default(),
@@ -888,9 +907,10 @@ impl HotRodClient {
             if Some(addr) == skip {
                 continue;
             }
-            let mut conn = match HotRodConnection::connect_hash_aware(
+            let mut conn = match HotRodConnection::connect_for_client(
                 addr,
                 cache_name,
+                self.0.intelligence,
                 topology_id,
                 timeout,
                 tls.as_ref(),
@@ -1130,9 +1150,10 @@ impl HotRodClient {
         // dials with, honoring an override already set for it rather
         // than always assuming the global `tls`.
         let (_, tls) = self.effective_auth_and_tls(&self.active_cluster_name());
-        let mut conn = HotRodConnection::connect_hash_aware(
+        let mut conn = HotRodConnection::connect_for_client(
             seed,
             "",
+            self.0.intelligence,
             topology_id,
             timeout,
             tls.as_ref(),
@@ -1260,9 +1281,10 @@ impl HotRodClient {
         })?;
         let timeout = *self.0.timeout.read().unwrap_or_else(|p| p.into_inner());
         let (_, tls) = self.effective_auth_and_tls(name);
-        let mut conn = HotRodConnection::connect_hash_aware(
+        let mut conn = HotRodConnection::connect_for_client(
             addr,
             "",
+            self.0.intelligence,
             DEFAULT_TOPOLOGY_ID,
             timeout,
             tls.as_ref(),
@@ -1595,9 +1617,10 @@ impl HotRodClient {
         let topology_id = self.current_topology_id(cache_name);
         let timeout = *self.0.timeout.read().unwrap_or_else(|p| p.into_inner());
         let (auth, tls) = self.effective_auth_and_tls(&self.active_cluster_name());
-        let mut conn = HotRodConnection::connect_hash_aware(
+        let mut conn = HotRodConnection::connect_for_client(
             addr,
             cache_name,
+            self.0.intelligence,
             topology_id,
             timeout,
             tls.as_ref(),
@@ -1938,6 +1961,7 @@ pub(crate) mod tests {
             pools: RwLock::new(HashMap::new()),
             auth: RwLock::new(None),
             tls: None,
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(Duration::from_secs(5)),
             cache_stats: RwLock::new(HashMap::new()),
             node_health: NodeHealth::default(),
@@ -1986,6 +2010,7 @@ pub(crate) mod tests {
             pools: RwLock::new(HashMap::new()),
             auth: RwLock::new(None),
             tls: None,
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(Duration::from_secs(5)),
             cache_stats: RwLock::new(HashMap::new()),
             node_health: NodeHealth::default(),
@@ -2598,6 +2623,7 @@ pub(crate) mod tests {
             pools: RwLock::new(HashMap::new()),
             auth: RwLock::new(None),
             tls: None,
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(Duration::from_secs(5)),
             cache_stats: RwLock::new(HashMap::new()),
             node_health: NodeHealth::default(),
@@ -2688,6 +2714,7 @@ pub(crate) mod tests {
             pools: RwLock::new(HashMap::new()),
             auth: RwLock::new(None),
             tls: None,
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(Duration::from_secs(5)),
             cache_stats: RwLock::new(HashMap::new()),
             node_health: NodeHealth::default(),
@@ -2776,6 +2803,7 @@ pub(crate) mod tests {
             pools: RwLock::new(HashMap::new()),
             auth: RwLock::new(Some(global_auth)),
             tls: Some(global_tls),
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(Duration::from_secs(5)),
             cache_stats: RwLock::new(HashMap::new()),
             node_health: NodeHealth::default(),
@@ -2829,6 +2857,7 @@ pub(crate) mod tests {
             pools: RwLock::new(HashMap::new()),
             auth: RwLock::new(None),
             tls: None,
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(Duration::from_secs(5)),
             cache_stats: RwLock::new(HashMap::new()),
             node_health: NodeHealth::default(),
@@ -2916,6 +2945,7 @@ pub(crate) mod tests {
             pools: RwLock::new(HashMap::new()),
             auth: RwLock::new(None),
             tls: None,
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(Duration::from_secs(5)),
             cache_stats: RwLock::new(HashMap::new()),
             node_health: NodeHealth::default(),
@@ -2978,6 +3008,7 @@ pub(crate) mod tests {
             pools: RwLock::new(HashMap::new()),
             auth: RwLock::new(None),
             tls: None,
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(Duration::from_millis(200)),
             cache_stats: RwLock::new(HashMap::new()),
             node_health: NodeHealth::default(),

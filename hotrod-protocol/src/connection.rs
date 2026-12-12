@@ -237,18 +237,20 @@ impl HotRodConnection {
         .await
     }
 
-    /// Opens a TCP connection that advertises `HashDistributionAware`
-    /// intelligence, for use as one of `HotRodClient`'s pooled per-node
-    /// connections. `topology_id` is the id already known to the cluster, so
+    /// Opens a TCP connection that advertises `intelligence`, for use as
+    /// one of `HotRodClient`'s pooled per-node connections: the
+    /// client's own setting, `HashDistributionAware` unless it chose
+    /// `Basic`. `topology_id` is the id already known to the cluster, so
     /// the server does not resend a topology update the client already has.
     ///
     /// `verify_hostname` is `false` for a connection to a node discovered
     /// through a topology update, which carries only an address, never a
     /// hostname to check: see the `tls` module docs and ADR 0004. It is
     /// `true` for a seed dial, the only case with a real hostname to verify.
-    pub(crate) async fn connect_hash_aware(
+    pub(crate) async fn connect_for_client(
         addr: impl ToSocketAddrs,
         cache_name: &str,
+        intelligence: ClientIntelligence,
         topology_id: i32,
         timeout: Duration,
         tls: Option<&TlsConfig>,
@@ -257,7 +259,7 @@ impl HotRodConnection {
         Self::connect_with(
             addr,
             cache_name,
-            ClientIntelligence::HashDistributionAware,
+            intelligence,
             topology_id,
             timeout,
             tls,

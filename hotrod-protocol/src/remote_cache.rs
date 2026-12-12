@@ -871,6 +871,7 @@ pub(crate) mod tests {
             pools: RwLock::new(StdHashMap::new()),
             auth: RwLock::new(None),
             tls: None,
+            intelligence: crate::topology::ClientIntelligence::default(),
             timeout: RwLock::new(timeout),
             cache_stats: RwLock::new(StdHashMap::new()),
             node_health: NodeHealth::default(),

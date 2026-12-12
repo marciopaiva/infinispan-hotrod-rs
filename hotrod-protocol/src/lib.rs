@@ -88,6 +88,7 @@ pub use remote_cache::RemoteCache;
 pub use stats::{ClientStatistics, NearCacheStatistics, PoolStatistics};
 pub use streaming::{GetStream, PutStream};
 pub use tls::TlsConfig;
+pub use topology::ClientIntelligence;
 pub use transaction::Transaction;
 pub use typed_cache::{
     TypedCache, TypedQuery, TypedQueryResult, TypedQueryRow, TypedQueryStream, TypedVersionedValue,
