@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
 ### Added
 
 - The option `intelligence`, `'basic'` or `'hash_distribution_aware'`,
