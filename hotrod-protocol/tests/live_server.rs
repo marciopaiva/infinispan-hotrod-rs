@@ -2392,6 +2392,47 @@ async fn streaming_put_and_get_roundtrip_a_value_larger_than_one_chunk() {
     cache.remove(b"ci-streaming-key").await.expect("cleanup");
 }
 
+/// A value that is an exact multiple of the chunk size: the last full
+/// chunk is the final one. An earlier version flushed it eagerly and
+/// sent an empty final chunk, which the server rejects.
+#[tokio::test]
+#[ignore]
+async fn streaming_put_of_an_exact_multiple_of_the_chunk_size_round_trips() {
+    if !server_has("streaming", (15, 1)) {
+        return;
+    }
+    let _guard = lock_live_server();
+    let cache = connect_client().await;
+
+    let value: Vec<u8> = (0..STREAMING_CHUNK_SIZE * 3)
+        .map(|i| (i % 251) as u8)
+        .collect();
+    let mut put = cache
+        .put_stream(
+            b"ci-streaming-exact",
+            Expiration::Default,
+            Expiration::Default,
+            STREAMING_CHUNK_SIZE,
+        )
+        .await
+        .expect("put_stream");
+    put.write_chunk(&value).await.expect("write_chunk");
+    put.finish().await.expect("finish");
+
+    let mut get = cache
+        .get_stream(b"ci-streaming-exact", STREAMING_CHUNK_SIZE as u32)
+        .await
+        .expect("get_stream")
+        .expect("entry exists");
+    let mut read_back = Vec::new();
+    while let Some(chunk) = get.next_chunk().await.expect("next_chunk") {
+        read_back.extend_from_slice(&chunk);
+    }
+    assert_eq!(read_back, value);
+
+    cache.remove(b"ci-streaming-exact").await.expect("cleanup");
+}
+
 /// Drops a `GetStream` mid-transfer, before reading every chunk or
 /// calling `close`, against a real server: the live counterpart of
 /// `get_stream_dropped_without_finishing_poisons_the_connection`
