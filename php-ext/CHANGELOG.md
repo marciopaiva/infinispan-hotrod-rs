@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-12
+
 ### Changed
 
 - TLS connections use the `aws-lc-rs` crypto provider instead of
