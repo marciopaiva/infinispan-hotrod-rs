@@ -9,6 +9,14 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Added
+
+- The option `intelligence`, `'basic'` or `'hash_distribution_aware'`,
+  and the URI key `client_intelligence`. `'basic'` keeps the client to
+  the servers it was given, for a server whose announced address PHP
+  cannot reach, such as one in a container under Docker Desktop, Podman
+  without root or WSL (ADR 0042).
+
 ## [0.7.2] - 2026-12-12
 
 ### Changed

@@ -15,6 +15,7 @@ $cases = [
     ['uri' => 'hotrod://cache?token=t', 'oauth_token' => 't'],
     ['uri' => 'hotrod://cache?socket_timeout=1000', 'timeout' => 2],
     ['uri' => 'hotrod://cache?max_retries=1', 'max_retries' => 2],
+    ['uri' => 'hotrod://cache?client_intelligence=BASIC', 'intelligence' => 'basic'],
 ];
 foreach ($cases as $options) {
     try {
@@ -40,4 +41,5 @@ option `username` cannot be combined with `uri`, which carries credentials
 option `oauth_token` cannot be combined with `uri`, which carries credentials
 option `timeout` cannot be combined with `uri`, which sets the timeout
 option `max_retries` cannot be combined with `uri`, which sets max_retries
+option `intelligence` cannot be combined with `uri`, which sets client_intelligence
 int(0)

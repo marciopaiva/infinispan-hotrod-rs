@@ -27,6 +27,7 @@ class Client
      *     oauth_token?: string,
      *     clusters?: array<string, string|list<string>>,
      *     server_failure_timeout?: int|float,
+     *     intelligence?: 'basic'|'hash_distribution_aware',
      * } $options
      * @throws Exception
      * @throws \ValueError
