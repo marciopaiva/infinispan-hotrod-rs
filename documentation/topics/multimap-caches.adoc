@@ -1,0 +1,13 @@
+== Multimap Caches
+
+A multimap cache keeps several values under one key.
+It is an ordinary cache on the server.
+
+Put values under a key and read them all:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=multimap,indent=0]
+----
+
+The second argument of `multimap_cache` says whether a key may hold the same value twice.

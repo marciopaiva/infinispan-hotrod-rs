@@ -2,30 +2,35 @@
 
 ## Status
 
-Accepted on 2026-12-11 (#226).
+Accepted on 2026-12-11 (#226). Revised the same day, before any guide
+was merged: the layout follows the Go and .NET clients instead of the
+JavaScript client, and the PHP guide moves to `infinispan-php`.
 
 ## Context
 
 Issue #226 asks for a `documentation` directory in AsciiDoc, written
 to the rules the other Infinispan repositories follow
-(`documentation/AI-CODE.md` in `infinispan/infinispan`). Those rules
-come from Red Hat modular documentation:
+(`documentation/AI-CODE.md` in `infinispan/infinispan`).
 
-* A title (a guide) includes stories (assemblies), and a story
-  includes topics.
-* A topic is a concept (`con_`), a procedure (`proc_`) or a reference
-  (`ref_`), and its id carries `{context}` so it can be reused.
-* Code examples live in their own files and are included.
-* Prose is in the active voice, one sentence per line, with no
-  contractions, and says `{brandname}` instead of the product name.
+The active Infinispan clients use two layouts:
 
-The official clients do not all apply them the same way.
-`infinispan/js-client` follows the whole model: `titles/`, `stories/`,
-`topics/`, `topics/code_examples/` and `topics/attributes/`.
-`infinispan/infinispan-go-client` keeps the writing rules but has a
-single `index.adoc` that includes flat topics. Its release workflow
-runs `asciidoctor` and attaches the HTML to the GitHub release as a
-zip.
+* **Flat**, in `go-client`, `dotnet-client` and `cpp17-client`: one
+  `documentation/index.adoc` sets the attributes and includes one file
+  per chapter from `topics/`, named after its subject
+  (`cache-operations.adoc`, `near-caching.adoc`). Each chapter starts
+  with a `==` heading. The three clients use the same chapter names,
+  and the same `docinfo/`, `css/toc.css` and `js/toc.js`, which turn
+  the table of contents into a searchable tree.
+* **Modular**, in `js-client` and the older `cpp-client`: titles
+  include stories (assemblies), which include concept, procedure and
+  reference topics whose ids carry `{context}`. These two clients are
+  also published in the Red Hat Data Grid documentation, which is why
+  they carry a downstream attribute file; the modular model exists so
+  topics can be reused across those books.
+
+The releases of the Go, .NET and JavaScript clients attach a
+`docs.zip` with the user guide at its root and the API reference in
+`api/`.
 
 The documentation today is Markdown: this repository's `README.md`,
 `hotrod-protocol/README.md` and `php-ext/README.md`, the decision
@@ -34,38 +39,39 @@ records, and the README of each package in `infinispan-php`,
 
 ## Decision
 
-1. **Two guides, one `documentation/` directory, in this repository.**
-   The Rust client guide and the PHP extension guide share the
-   directory. Topics both need, such as connecting, authentication,
-   TLS and the `hotrod://` URI, are written once and included by both
-   guides with a different `{context}`.
+1. **One guide per repository.** This repository holds the Rust client
+   guide. The PHP extension guide lives in `infinispan-php`, the
+   repository the extension is released and installed from, with the
+   same layout.
 
-2. **The JavaScript client's layout.** It is the one the rules in #226
-   describe:
+2. **The flat layout of the Go and .NET clients.** This client is not
+   part of Red Hat Data Grid, so the reuse the modular model is for
+   does not apply, and the newer clients are the closer match:
 
    ```
    documentation/
-   ├── index.adoc                  Links to both guides
-   ├── CONTRIBUTING.adoc           The writing rules
-   ├── titles/rust-client/         rust-client.adoc, stories.adoc
-   ├── titles/php-extension/       php-extension.adoc, stories.adoc
-   ├── stories/assembly_*.adoc
-   └── topics/
-       ├── {con,proc,ref}_*.adoc
-       ├── attributes/community-attributes.adoc
-       └── code_examples/          PHP examples
+   ├── index.adoc          Attributes, then the chapters in order
+   ├── CONTRIBUTING.adoc   The layout and writing rules
+   ├── topics/*.adoc       One chapter per file
+   ├── docinfo/            Head of the HTML, loading the TOC tree
+   ├── css/toc.css
+   └── js/toc.js
    ```
 
-   There is no downstream attribute file: this client is not part of
-   Red Hat Data Grid.
+   Chapters keep the names the Go and .NET clients use, so a reader
+   finds the same chapter in each client. Chapters for features they
+   lack, such as server tasks and monitoring, get names in the same
+   style. `docinfo/`, `css/` and `js/` are copied unchanged from those
+   clients (Apache-2.0), so the guide looks and navigates like theirs.
 
-3. **Examples that are compiled.** The Rust examples are
+3. **Examples that are compiled.** Here the guide differs from the Go
+   client, which writes its code inline. The Rust examples are
    `hotrod-protocol/examples/*.rs`, which `cargo clippy --all-targets`
-   already builds, and the guide includes the regions it needs with
+   already builds, and a chapter includes the regions it needs with
    `tag::name[]` comments. An example that stops compiling then fails
-   the gate instead of rotting in the guide. They stay out of the
-   published crate through `exclude`. The PHP examples are files in
-   `topics/code_examples/`, checked with `php -l` in CI.
+   the gate instead of rotting in the guide. The rendered HTML is the
+   same as with inline code. The examples stay out of the published
+   crate through `exclude`.
 
 4. **The writing rules live in `documentation/CONTRIBUTING.adoc`.**
    They are the Infinispan rules, with this repository's terminology
@@ -73,20 +79,21 @@ records, and the README of each package in `infinispan-php`,
    JavaScript clients: this repository keeps no file that names AI
    tooling.
 
-5. **CI builds the HTML; releases attach it.** A CI job runs
-   `asciidoctor` on both guides with warnings as errors, so a broken
-   include or cross reference fails the pull request. The release
-   workflow attaches the HTML as a zip, as the Go client does.
-   `asciidoctor` is a build tool, not a dependency of the crate or of
-   the extension. GitHub Pages can come later, if a fixed link is
-   wanted.
+5. **CI builds the HTML; releases attach `docs.zip`.**
+   `ci/build-docs.sh` runs `asciidoctor` with warnings as errors, so a
+   broken include or cross reference fails the pull request. With
+   `--zip` it adds the `cargo doc` output in `api/` and packages both
+   as `docs.zip`, which the release workflow attaches, as the Go and
+   .NET clients do. `asciidoctor` is a build tool, not a dependency of
+   the crate or of the extension. The other clients also notify
+   `infinispan.github.io` of a release; that needs a token from the
+   Infinispan organization and is left out.
 
 6. **The framework packages keep Markdown.** `infinispan-laravel`,
    `infinispan-symfony` and `infinispan-psr` stay with their READMEs,
    which Packagist shows and PHP developers read. The PHP guide gets a
    chapter on frameworks with the basic setup of each package and a
-   link to its README. `infinispan-php`, which only packages the
-   binaries, links to the PHP guide.
+   link to its README.
 
 7. **The READMEs stay.** crates.io and Packagist show them. They keep a
    short introduction and the first example, and link to the guides
@@ -95,10 +102,10 @@ records, and the README of each package in `infinispan-php`,
 
 ## Consequences
 
-* The work comes in steps: this record; then the directory, the CI
-  build and the Rust guide; then the PHP guide with its frameworks
-  chapter; then the READMEs trimmed to point at the guides.
+* The work comes in steps: this record; then the Rust guide with its
+  CI build; then the PHP guide in `infinispan-php`, with its
+  frameworks chapter; then the READMEs trimmed to point at the guides.
 * A change to the public API, or to what the extension exposes, now
   updates the guide in the same pull request.
-* Each topic says `{brandname}`, which `community-attributes.adoc` sets
-  to Infinispan.
+* A change to the shared navigation files in the Go and .NET clients
+  is copied here by hand.

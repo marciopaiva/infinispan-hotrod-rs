@@ -1,0 +1,54 @@
+= Writing the guide
+:brandname: Infinispan
+
+The guide follows the layout of the {brandname} Go and .NET clients and the writing rules of the {brandname} documentation.
+This page lists them, with the terms this repository adds.
+`docs/adr/0039-asciidoc-guides.md` records why the guide is organized this way.
+
+== Organization
+
+`index.adoc` sets the attributes and includes the topics in reading order.
+Each file in `topics/` is one chapter: it starts with a `==` heading, and its sections use `===`.
+Topic file names match the ones the Go and .NET clients use, such as `cache-operations.adoc` and `near-caching.adoc`, so readers find the same chapter in each client.
+
+`docinfo/`, `css/` and `js/` hold the navigation tree of the table of contents, shared with the other clients.
+
+== Examples
+
+Rust examples are programs in `hotrod-protocol/examples/`, built by `cargo clippy --all-targets`, so an example that stops compiling fails the build.
+A topic includes one region of a program, marked with `// tag::name[]` and `// end::name[]`:
+
+[source,asciidoc]
+......
+[source,rust,options="nowrap"]
+----
+\include::{rust_examples}/guide_cache_operations.rs[tag=basic,indent=0]
+----
+......
+
+== Writing style
+
+* Active voice, present tense, second person ("you"); never "we" or "I".
+* No contractions: "do not", not "don't".
+* American English spelling.
+* One sentence per line.
+* `{brandname}` instead of the product name.
+* Backticks for file paths, types, functions, options and commands.
+* Numbers below 10 in words, 10 and above in numerals.
+* "For example" and "that is", not their Latin abbreviations.
+* No long dashes: a full stop, a colon or a semicolon does the work.
+* Admonitions are `NOTE`, `TIP`, `IMPORTANT` or `WARNING` blocks.
+
+== Terminology
+
+* *Hot Rod*: two words, the binary protocol.
+* *Cache*: the remote data structure; not "map" or "store".
+* *Near cache*: two words, the local copy the client keeps.
+* *Ickle*: the query language, capitalized.
+* *Put, get, remove*: the verbs for cache operations.
+
+== Building
+
+`ci/build-docs.sh` builds the HTML into `target/docs`, failing on any warning.
+CI runs the same script, so a broken include or reference fails the pull request.
+`ci/build-docs.sh --zip` adds the API reference and packages both as `target/docs.zip`, which each release attaches.

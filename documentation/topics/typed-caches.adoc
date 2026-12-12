@@ -1,0 +1,14 @@
+== Typed Caches
+
+Wrap a cache with `typed` to put and get your own types instead of bytes.
+A `Marshaller` turns each type into bytes and back.
+Choose a marshaller for the keys and one for the values:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_cache_operations.rs[tag=typed,indent=0]
+----
+
+The crate provides `BytesMarshaller` and `Utf8Marshaller`.
+For JSON, Protobuf or any other format, implement the `Marshaller` trait.
+A typed cache has the same methods as the cache it wraps, and its queries return typed entities.

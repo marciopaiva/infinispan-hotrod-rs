@@ -50,3 +50,27 @@ jobs:
       - name: Stop Infinispan
         if: always()
         run: ci/infinispan/teardown.sh
+
+  # Attaches the user guide and the API reference to the release as
+  # docs.zip, as the Go and .NET clients do (ADR 0039). Only for a
+  # published release: a manual run has no release to attach to.
+  docs:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install asciidoctor
+        run: sudo gem install asciidoctor -v 2.0.26 --no-document
+
+      - name: Build and attach the documentation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          ci/build-docs.sh --zip
+          gh release upload "$TAG" target/docs.zip --clobber

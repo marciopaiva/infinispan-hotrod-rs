@@ -1,0 +1,10 @@
+== Client Intelligence
+
+{brandname} splits the data of a distributed cache into segments and gives each segment to a few owner nodes.
+When the client first connects, the server sends it the cluster topology: the nodes, and which segments each one owns.
+
+The client hashes each key the way the server does, finds the segment, and sends the request straight to its primary owner.
+A read or write then takes one network hop instead of two.
+
+When a node joins or leaves, the server sends the new topology with its next response, and the client starts routing by it.
+You list only a few servers to start from; the client learns the others.

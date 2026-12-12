@@ -1,0 +1,113 @@
+== Connecting to {brandname}
+
+=== Client Options
+
+Use `HotRodClient::builder()` to name the servers, the credentials and the limits of a client:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_connecting.rs[tag=builder,indent=0]
+----
+
+`connect` opens a connection to the first server that answers, and authenticates on it.
+Wrong credentials or an unreachable cluster fail here, not on the first operation.
+
+`timeout` bounds connecting and each operation; the default is 30 seconds.
+`max_retries` sets how many other servers the client tries when an operation fails on one; the default is three.
+
+Get a handle to a cache with `client.cache("name")`.
+A handle is cheap: create one wherever you need it.
+
+=== Connection URI
+
+A Hot Rod URI holds a whole client configuration in one string, the same format the Java, Go and .NET clients take.
+Pass it to `ClientBuilder::from_uri` when the configuration comes from one string, such as an environment variable or a secret:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_connecting.rs[tag=uri,indent=0]
+----
+
+`from_uri` returns a `ClientBuilder`, so you can still change it before `connect`.
+A malformed URI returns `Error::InvalidUri`, and the error never quotes the password or the token.
+
+The URI has this form:
+
+[source]
+----
+hotrod[s]://[user:password@]host[:port][,host[:port]...][?key=value&...]
+----
+
+* `hotrods` connects over TLS; `hotrod` does not.
+* A host without a port uses 11222.
+* An IPv6 address goes in brackets: `[::1]:11222`.
+* The user name and password are percent-encoded, so a `@` in a password is `%40`.
+
+The query accepts these keys.
+Any other key is an error, so a typo does not go unnoticed.
+
+[%header,cols="1,1,3"]
+|===
+| Key | Also accepted as | Meaning
+
+| `sasl_mechanism`
+|
+| `SCRAM-SHA-512`, the default when the URI has a user name, or `DIGEST-SHA-256`, `PLAIN` or `OAUTHBEARER`.
+
+| `token`
+|
+| The OAuth 2.0 token for `OAUTHBEARER`, instead of a user name and password.
+
+| `socket_timeout`
+| `connect_timeout`
+| Milliseconds, for connecting and for each operation.
+When you give both, they must be equal.
+
+| `max_retries`
+|
+| How many other servers to try when an operation fails.
+
+| `sni_host`
+| `sni_host_name`
+| The name to verify in the server certificate.
+The first host by default.
+
+| `trust_ca`
+| `trust_store_file_name`
+| A PEM file with the certificates to trust, instead of the system trust store.
+
+| `client_cert`, `client_key`
+|
+| PEM files with the client certificate and key, for mutual TLS.
+Give both or neither.
+
+| `ssl_hostname_validation`
+| `verify_hostname`
+| Only `true` is accepted: certificate verification cannot be turned off.
+|===
+
+The TLS keys need `hotrods`.
+The files a URI names are read when the URI is parsed.
+
+=== Retries and Failover
+
+When an operation fails because a server is down or does not answer in time, the client tries it on the next owner of the key, then on the other servers it knows, up to `max_retries` times.
+A server that fails is skipped for `server_failure_timeout`, 30 seconds by default, so later operations do not wait on it again.
+
+[WARNING]
+====
+A write that timed out may still have been applied on the server before the client tried it elsewhere.
+Use conditional or versioned writes where applying a write twice matters.
+====
+
+A client can also know other clusters, for example a backup site.
+When no server of the active cluster answers, the client switches to the next cluster.
+You can also switch yourself:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_connecting.rs[tag=failover,indent=0]
+----
+
+A listener registered on the old cluster ends with `Error::ListenerClusterSwitched`.
+Register it again on the new one.
