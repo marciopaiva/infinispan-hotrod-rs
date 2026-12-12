@@ -14,6 +14,9 @@ published as prebuilt binaries in
 - `Cache::putStream` no longer fails when the value is an exact
   multiple of 64 KiB, the extension's chunk size. `hotrod-protocol`
   sent an empty final chunk, which the server rejects.
+- `Cache::putStream`, `Cache::getStream` and `Cache::iterate` fall back to
+  another node when the node they start on does not answer, as every
+  other operation does, instead of failing.
 
 ## [0.7.2] - 2026-12-12
 

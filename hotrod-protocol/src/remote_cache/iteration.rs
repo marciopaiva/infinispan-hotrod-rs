@@ -16,7 +16,7 @@ use crate::error::Result;
 use crate::iteration::{CacheIterator, IterationOptions, NodeIterator};
 use crate::topology::TopologyServer;
 
-use super::RemoteCache;
+use super::{Attempt, Attempted, RemoteCache};
 
 impl RemoteCache {
     /// Opens a cursor over every entry in this cache, with the
@@ -52,10 +52,10 @@ impl RemoteCache {
         Ok(CacheIterator::new(self.clone(), current, targets, options))
     }
 
-    /// Shared by `iter_with` and `CacheIterator::next_entry`: checks
-    /// out a connection to `addr` and opens a server-side cursor over
-    /// `segments` on it (`None` when `segments` is empty, meaning no
-    /// filter: the whole cache, from whichever node this is).
+    /// Shared by `iter_with` and `CacheIterator::next_entry`: opens a
+    /// server-side cursor over `segments` on `addr`, or on a seed if
+    /// `addr` does not answer (`segments` empty means no filter: the
+    /// whole cache, from whichever node this is).
     pub(crate) async fn open_node_iterator(
         &self,
         addr: SocketAddr,
@@ -68,15 +68,24 @@ impl RemoteCache {
         } else {
             Some(segments.as_slice())
         };
-        let mut guard = self.client.checkout(addr, &self.cache_name, origin).await?;
-        let iteration_id = guard
-            .iteration_start(
-                segments_arg,
-                options.filter_factory.as_ref(),
-                options.batch_size_or_default(),
-            )
-            .await?;
-        self.client.record_topology_update(&mut guard);
-        Ok(NodeIterator::new(guard, iteration_id))
+        // Any node can iterate any segments, so a node that does not
+        // answer falls back to the seeds like a keyed operation, as the
+        // Java client retries `IterationStart`. An open cursor is still
+        // never retried.
+        let attempt = Attempt::IterationStart {
+            segments: segments_arg,
+            filter: options.filter_factory.as_ref(),
+            batch_size: options.batch_size_or_default(),
+        };
+        // The active seed goes last, as `owner_and_backup_addrs` puts it
+        // for a keyed operation; when `addr` is the seed, `dispatch_with`
+        // skips the duplicate.
+        let candidates = vec![(addr, origin), (self.active_seed_addr(), None)];
+        match self.dispatch_with(candidates, true, attempt).await? {
+            (Attempted::IterationStart(iteration_id), guard) => {
+                Ok(NodeIterator::new(guard, iteration_id))
+            }
+            _ => unreachable!("Attempt::IterationStart always yields Attempted::IterationStart"),
+        }
     }
 }

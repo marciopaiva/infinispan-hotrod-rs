@@ -13,25 +13,36 @@ use crate::error::Result;
 use crate::streaming::{GetStream, PutStream};
 use crate::wire::Expiration;
 
-use super::RemoteCache;
+use super::{Attempt, Attempted, RemoteCache};
 
 impl RemoteCache {
     /// Opens a stream to read `key`'s value in chunks of up to
     /// `batch_size` bytes, instead of buffering it whole like `get`.
-    /// `None` on a miss, the same as `get`. Routed to `key`'s computed
-    /// owner like any other keyed operation, but not retried or failed
-    /// over if that connection fails afterward: see
+    /// `None` on a miss, the same as `get`. Opening the stream is routed
+    /// and retried like any other keyed operation: `key`'s owner first,
+    /// then its backups and the seeds. Once open, the stream is not
+    /// retried or failed over if its connection fails: see
     /// `docs/adr/0008-streaming.md`.
     pub async fn get_stream(&self, key: &[u8], batch_size: u32) -> Result<Option<GetStream>> {
-        let (addr, origin) = self.client.owner_addr(&self.cache_name, key).await?;
-        let mut guard = self.client.checkout(addr, &self.cache_name, origin).await?;
-        let start = guard.get_stream_start(key, batch_size).await?;
-        // Applied regardless of a hit or a miss: the response can carry
-        // a topology update either way, and skipping it on a miss would
-        // leave this client routing by a stale topology until some
-        // unrelated later call happens to reuse this exact connection.
-        self.client.record_topology_update(&mut guard);
-        Ok(start.map(|start| GetStream::new(guard, start)))
+        let candidates = self
+            .client
+            .owner_and_backup_addrs(&self.cache_name, key)
+            .await?;
+        // The topology update is applied on a hit and on a miss alike:
+        // the response can carry one either way.
+        match self
+            .dispatch_with(
+                candidates,
+                true,
+                Attempt::GetStreamStart { key, batch_size },
+            )
+            .await?
+        {
+            (Attempted::GetStreamStart(start), guard) => {
+                Ok(start.map(|start| GetStream::new(guard, start)))
+            }
+            _ => unreachable!("Attempt::GetStreamStart always yields Attempted::GetStreamStart"),
+        }
     }
 
     /// Opens a stream to write `key`'s value in chunks of up to
@@ -99,12 +110,24 @@ impl RemoteCache {
         version: i64,
         chunk_size: usize,
     ) -> Result<PutStream> {
-        let (addr, origin) = self.client.owner_addr(&self.cache_name, key).await?;
-        let mut guard = self.client.checkout(addr, &self.cache_name, origin).await?;
-        let stream_id = guard
-            .put_stream_start(key, lifespan, max_idle, version)
+        let candidates = self
+            .client
+            .owner_and_backup_addrs(&self.cache_name, key)
             .await?;
-        self.client.record_topology_update(&mut guard);
-        Ok(PutStream::new(guard, stream_id, chunk_size))
+        // Opening is retried like any keyed operation, as the Java
+        // client retries `PutStreamStart`; nothing is written until
+        // `finish`, so a retry cannot store anything twice.
+        let attempt = Attempt::PutStreamStart {
+            key,
+            lifespan,
+            max_idle,
+            version,
+        };
+        match self.dispatch_with(candidates, true, attempt).await? {
+            (Attempted::PutStreamStart(stream_id), guard) => {
+                Ok(PutStream::new(guard, stream_id, chunk_size))
+            }
+            _ => unreachable!("Attempt::PutStreamStart always yields Attempted::PutStreamStart"),
+        }
     }
 }

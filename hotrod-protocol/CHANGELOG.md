@@ -13,6 +13,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
   ("Retained chunk requires a chunk length greater than 0"), so such a
   write failed. The guide's examples, run against a real server, found
   it.
+- `get_stream` and `put_stream*` retry opening the stream like any
+  keyed operation: the key's owner, then its backups, then the seeds.
+  `iter` likewise opens a node's cursor on a seed when the node does
+  not answer. Both used to fail instead, as with a server in a
+  container that announces an address the host cannot reach, or a
+  cluster node that went down. An open stream or cursor is still never
+  retried (ADRs 0008 and 0009, addenda).
 
 ## [0.11.0] - 2026-12-12
 

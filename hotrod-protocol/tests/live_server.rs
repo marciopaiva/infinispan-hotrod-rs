@@ -2656,6 +2656,47 @@ async fn iteration_after_a_counter_operation_reads_back_every_entry() {
     cache.clear().await.expect("cleanup");
 }
 
+/// Streams a value through a distributed cache across the cluster.
+/// The single-node fixture only has local caches, so this is the one
+/// live test of streaming where the client routes by key owner.
+#[tokio::test]
+#[ignore]
+async fn cluster_streaming_round_trips_on_a_distributed_cache() {
+    let _guard = lock_live_server();
+    let cache = connect_cluster().await;
+
+    let value: Vec<u8> = (0..STREAMING_CHUNK_SIZE * 2 + 5)
+        .map(|i| (i % 251) as u8)
+        .collect();
+    let mut put = cache
+        .put_stream(
+            b"ci-cluster-streaming",
+            Expiration::Default,
+            Expiration::Default,
+            STREAMING_CHUNK_SIZE,
+        )
+        .await
+        .expect("put_stream");
+    put.write_chunk(&value).await.expect("write_chunk");
+    put.finish().await.expect("finish");
+
+    let mut get = cache
+        .get_stream(b"ci-cluster-streaming", STREAMING_CHUNK_SIZE as u32)
+        .await
+        .expect("get_stream")
+        .expect("entry exists");
+    let mut read_back = Vec::new();
+    while let Some(chunk) = get.next_chunk().await.expect("next_chunk") {
+        read_back.extend_from_slice(&chunk);
+    }
+    assert_eq!(read_back, value);
+
+    cache
+        .remove(b"ci-cluster-streaming")
+        .await
+        .expect("cleanup");
+}
+
 /// Two distributed caches with different segment counts: after an
 /// operation on the one with fewer segments, iterating the one with more
 /// must still read back every entry. With one topology shared by every
