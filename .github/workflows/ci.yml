@@ -60,10 +60,10 @@ jobs:
         with:
           package: hotrod-protocol
 
-  # The AsciiDoc guides (ADR 0039): any asciidoctor warning, such as a
-  # broken include of an example region, fails the build. The examples
+  # The AsciiDoc user guide (ADR 0039): any asciidoctor warning, such as
+  # a broken include of an example region, fails the build. The examples
   # themselves compile in the test job, through clippy --all-targets.
-  guides:
+  docs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,8 +71,8 @@ jobs:
       - name: Install asciidoctor
         run: sudo gem install asciidoctor -v 2.0.26 --no-document
 
-      - name: Build the guides
-        run: ci/build-guides.sh
+      - name: Build the guide
+        run: ci/build-docs.sh
 
   # The PHP extension (ADR 0031): lint and unit tests, then .phpt tests,
   # a forking CLI script and a PHP-FPM pool against a real server. Each

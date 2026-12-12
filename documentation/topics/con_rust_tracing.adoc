@@ -1,8 +1,0 @@
-[id='rust_tracing_{context}']
-= Tracing
-
-Every operation opens a `tracing` span named `hotrod_operation`, with the cache name, the operation and its duration.
-A failed operation also records an error event.
-The span never carries keys or values.
-
-Install any `tracing` subscriber in your application to see the spans; without one, they cost nothing.

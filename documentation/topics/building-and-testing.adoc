@@ -1,0 +1,43 @@
+== Building and Testing
+
+=== Building
+
+[source,shell]
+----
+cargo build
+----
+
+=== Unit Tests
+
+Unit tests run against an in-process fake server and need nothing else:
+
+[source,shell]
+----
+cargo test
+----
+
+=== Integration Tests
+
+The tests in `hotrod-protocol/tests/live_server.rs` run against a real server, so they are ignored by default.
+The scripts under `ci/` start the server in Docker; `INFINISPAN_VERSION` picks its version.
+
+[source,shell]
+----
+ci/infinispan/setup.sh
+cargo test --test live_server -- --ignored --skip cluster_ --skip tls_ --skip multicluster_
+ci/infinispan/teardown.sh
+----
+
+The tests whose names start with `cluster_`, `tls_` and `multicluster_` need the fixtures in `ci/infinispan-cluster/`, `ci/infinispan-tls/` and `ci/infinispan-multicluster/`.
+
+=== Documentation
+
+This guide is built with Asciidoctor:
+
+[source,shell]
+----
+ci/build-docs.sh
+----
+
+The HTML is written to `target/docs`.
+`ci/build-docs.sh --zip` also builds the API reference into `target/docs/api` and packages both as `target/docs.zip`.

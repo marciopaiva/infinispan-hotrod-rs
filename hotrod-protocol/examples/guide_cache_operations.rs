@@ -1,5 +1,5 @@
 //! Cache operation examples for the Rust client guide
-//! (`documentation/titles/rust-client`). Each function is one example;
+//! (`documentation/`). Each function is one example;
 //! the program only checks that they compile.
 
 use hotrod_protocol::{Expiration, Flags, RemoteCache, Utf8Marshaller, VersionedResult};

@@ -1,0 +1,11 @@
+== Server Tasks
+
+Run a task deployed on the server, as a script or a Java class, by its name and with its parameters:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=tasks,indent=0]
+----
+
+Parameters and the result are bytes; the task decides what they mean.
+`execute_near` sends the task to the owner of a key.

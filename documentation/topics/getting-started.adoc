@@ -1,0 +1,75 @@
+== Getting Started
+
+=== About the Client
+
+The client is a library written in Rust from the ground up.
+It speaks Hot Rod protocol 4.1 itself, with no C or C++ client underneath, and works with {brandname} Server 15.0 and later.
+
+Every operation is asynchronous and runs on Tokio.
+A `HotRodClient` keeps a pool of connections per server, learns the cluster topology from the servers, and sends each request to the node that owns the key.
+The client and the cache handles it returns are cheap to clone and safe to share across tasks.
+
+The client covers most of what the Java client does:
+
+* Reads and writes, with conditional, versioned and bulk variants.
+* Client listeners and near caching.
+* Transactions, Ickle queries and server tasks.
+* Distributed counters and multimap caches.
+* Remote administration of caches and templates.
+* SASL authentication, TLS and failover between clusters.
+
+The API reference is at {api_docs}.
+The decisions behind each feature are recorded at {adr_url}.
+
+=== Starting a Server
+
+Start one {brandname} Server on your machine to run the examples against.
+You need Docker or Podman, and `curl` to create a cache.
+
+Start the server with a user named `admin`:
+
+[source,shell,subs=attributes+]
+----
+docker run --name infinispan -p 11222:11222 \
+  -e USER="admin" -e PASS="password" \
+  {server_image}:{server_version}
+----
+
+Create a cache named `demo` through the REST API:
+
+[source,shell]
+----
+curl --digest -u admin:password -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"distributed-cache":{"mode":"SYNC"}}' \
+  http://127.0.0.1:11222/rest/v2/caches/demo
+----
+
+See the link:{server_docs}[{brandname} Server Guide] for the other ways to run a server.
+
+=== Installation
+
+The client needs Rust 1.88 or later.
+Add `{crate}` and Tokio to `Cargo.toml`:
+
+[source,toml]
+----
+[dependencies]
+hotrod-protocol = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+----
+
+=== Quick Start
+
+Connect to the server, put an entry in the `demo` cache, and read it back:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_getting_started.rs[tag=program]
+----
+
+Run it with `cargo run`.
+The program prints `Some(Ok("world"))`.
+
+Keys and values are bytes.
+To store strings or your own types, see <<Typed Caches>>.

@@ -1,8 +1,54 @@
-include::topics/attributes/community-attributes.adoc[]
+:brandname: Infinispan
+:crate: hotrod-protocol
+:server_image: infinispan/server
+:server_version: 16.3
+:api_docs: https://docs.rs/hotrod-protocol
+:adr_url: https://github.com/marciopaiva/infinispan-hotrod-rs/blob/main/docs/adr
+:server_docs: https://infinispan.org/docs/stable/titles/server/server.html
+:query_docs: https://infinispan.org/docs/stable/titles/query/query.html
+:rust_examples: {docdir}/../hotrod-protocol/examples
 
-= {brandname} Hot Rod clients for Rust and PHP
+= {brandname} Hot Rod Rust Client Guide
+:toc: left
+:toclevels: 3
+:source-highlighter: highlight.js
+:highlightjs-theme: github
 :icons: font
+:docinfo: shared-head
+:docinfodir: docinfo
 
-This repository holds a Rust client for the {brandname} Hot Rod protocol and a PHP extension built on it.
+This guide covers the {brandname} Rust client for the Hot Rod binary protocol, the `{crate}` crate.
 
-* link:titles/rust-client/rust-client.html[{hr_rust} guide]: the `hotrod-protocol` crate.
+include::topics/getting-started.adoc[]
+
+include::topics/connecting.adoc[]
+
+include::topics/security.adoc[]
+
+include::topics/client-intelligence.adoc[]
+
+include::topics/cache-operations.adoc[]
+
+include::topics/typed-caches.adoc[]
+
+include::topics/near-caching.adoc[]
+
+include::topics/event-listeners.adoc[]
+
+include::topics/queries.adoc[]
+
+include::topics/iteration.adoc[]
+
+include::topics/transactions.adoc[]
+
+include::topics/distributed-counters.adoc[]
+
+include::topics/multimap-caches.adoc[]
+
+include::topics/cache-administration.adoc[]
+
+include::topics/server-tasks.adoc[]
+
+include::topics/monitoring.adoc[]
+
+include::topics/building-and-testing.adoc[]

@@ -1,22 +1,17 @@
-= Writing the guides
+= Writing the guide
 :brandname: Infinispan
 
-The guides follow the rules of the {brandname} documentation, which come from Red Hat modular documentation.
+The guide follows the layout of the {brandname} Go and .NET clients and the writing rules of the {brandname} documentation.
 This page lists them, with the terms this repository adds.
-`docs/adr/0039-asciidoc-guides.md` records why the guides are organized this way.
+`docs/adr/0039-asciidoc-guides.md` records why the guide is organized this way.
 
 == Organization
 
-A title is one guide: `titles/<guide>/<guide>.adoc` sets the attributes and includes `stories.adoc`.
-A story, `stories/assembly_*.adoc`, is one user journey: it sets `:context:` and includes topics.
-A topic, `topics/{con,proc,ref}_*.adoc`, is one of three types:
+`index.adoc` sets the attributes and includes the topics in reading order.
+Each file in `topics/` is one chapter: it starts with a `==` heading, and its sections use `===`.
+Topic file names match the ones the Go and .NET clients use, such as `cache-operations.adoc` and `near-caching.adoc`, so readers find the same chapter in each client.
 
-* `con_`: a concept, what something is and why it matters.
-* `proc_`: a procedure, numbered steps under a `.Procedure` heading.
-* `ref_`: a reference, tables and option lists.
-
-Every topic starts with an id that carries the context, `[id='descriptive_name_{context}']`, so the same topic can appear in more than one guide.
-Topics the Rust and PHP guides share have no language prefix in their name; the others start with `rust_` or `php_`.
+`docinfo/`, `css/` and `js/` hold the navigation tree of the table of contents, shared with the other clients.
 
 == Examples
 
@@ -30,8 +25,6 @@ A topic includes one region of a program, marked with `// tag::name[]` and `// e
 \include::{rust_examples}/guide_cache_operations.rs[tag=basic,indent=0]
 ----
 ......
-
-PHP examples are files in `topics/code_examples/`, checked with `php -l`.
 
 == Writing style
 
@@ -56,5 +49,6 @@ PHP examples are files in `topics/code_examples/`, checked with `php -l`.
 
 == Building
 
-`ci/build-guides.sh` builds the HTML into `target/guides`, failing on any warning.
+`ci/build-docs.sh` builds the HTML into `target/docs`, failing on any warning.
 CI runs the same script, so a broken include or reference fails the pull request.
+`ci/build-docs.sh --zip` adds the API reference and packages both as `target/docs.zip`, which each release attaches.

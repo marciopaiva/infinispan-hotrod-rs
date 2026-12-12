@@ -1,5 +1,5 @@
 //! The first steps of the Rust client guide
-//! (`documentation/titles/rust-client`). Run it against the server the
+//! (`documentation/`). Run it against the server the
 //! guide starts: `cargo run --example guide_getting_started`.
 
 // tag::program[]

@@ -200,10 +200,10 @@ client's own code, so the "Validated" column applies to them.
 * `php-ext/`: a PHP extension built with
   [`ext-php-rs`](https://github.com/davidcole1340/ext-php-rs) that bridges
   `hotrod-protocol` into PHP.
-* `documentation/`: the user guides in AsciiDoc, starting with the
-  [Rust client guide](documentation/titles/rust-client/rust-client.adoc)
-  (ADR 0039). `ci/build-guides.sh` builds them into HTML, and each
-  release attaches that HTML as a zip.
+* `documentation/`: the [Rust client guide](documentation/index.adoc)
+  in AsciiDoc, laid out like the guides of the Infinispan Go and .NET
+  clients (ADR 0039). `ci/build-docs.sh` builds it into HTML, and each
+  release attaches it, with the API reference, as `docs.zip`.
 * `docs/`: [Architecture Decision Records](docs/adr/) for how each
   phase was scoped, and a [roadmap](docs/roadmap.md) proposal for
   what is left.
@@ -232,6 +232,8 @@ it.
 
 ## Documentation
 
+* [Rust client guide](documentation/index.adoc): each feature with
+  examples that are compiled in CI.
 * [Architecture Decision Records](docs/adr/): the record of what was
   decided and why, one per architectural choice.
 * [Roadmap](docs/roadmap.md): a proposal for ordering the open issues,

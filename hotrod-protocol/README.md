@@ -27,7 +27,7 @@ for release notes.
 
 ## Usage
 
-The [Rust client guide](https://github.com/marciopaiva/infinispan-hotrod-rs/blob/main/documentation/titles/rust-client/rust-client.adoc)
+The [Rust client guide](https://github.com/marciopaiva/infinispan-hotrod-rs/blob/main/documentation/index.adoc)
 walks through each feature with examples that are compiled in CI. The
 sections below are a quick tour.
 

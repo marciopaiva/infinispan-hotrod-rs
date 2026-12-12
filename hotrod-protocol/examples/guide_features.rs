@@ -1,6 +1,6 @@
 //! Examples of events, near caching, transactions, queries, counters,
 //! multimaps, tasks, administration and statistics for the Rust client
-//! guide (`documentation/titles/rust-client`). Each function is one
+//! guide (`documentation/`). Each function is one
 //! example; the program only checks that they compile.
 
 use hotrod_protocol::{
