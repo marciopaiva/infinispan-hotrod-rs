@@ -20,6 +20,7 @@ use crate::connection::{HotRodConnection, StreamStart, VersionedResult, Versione
 use crate::counter::CounterConfiguration;
 use crate::error::{Error, Result};
 use crate::health::NodeHealth;
+use crate::listener::ServerFactory;
 use crate::marshall::Marshaller;
 use crate::near_cache::{NearCacheOptions, NearCachedCache};
 use crate::pool::PooledGuard;
@@ -218,6 +219,11 @@ pub(crate) enum Attempt<'a> {
         max_idle: Expiration,
         version: i64,
     },
+    IterationStart {
+        segments: Option<&'a [u32]>,
+        filter: Option<&'a ServerFactory>,
+        batch_size: u32,
+    },
 }
 
 /// What an `Attempt` yields, variant for variant.
@@ -225,6 +231,7 @@ pub(crate) enum Attempted {
     Op(OperationResult),
     GetStreamStart(Option<StreamStart>),
     PutStreamStart(i32),
+    IterationStart(Vec<u8>),
 }
 
 async fn run_operation(conn: &mut HotRodConnection, op: &Operation) -> Result<OperationResult> {
@@ -727,6 +734,14 @@ impl RemoteCache {
                 .put_stream_start(key, lifespan, max_idle, version)
                 .await
                 .map(Attempted::PutStreamStart),
+            Attempt::IterationStart {
+                segments,
+                filter,
+                batch_size,
+            } => guard
+                .iteration_start(segments, filter, batch_size)
+                .await
+                .map(Attempted::IterationStart),
         }
     }
 

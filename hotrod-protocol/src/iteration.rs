@@ -14,9 +14,11 @@
 //! limitation.
 //!
 //! Like `GetStream`/`PutStream` (#52), a cursor is pinned to the one
-//! connection that opened it and is never retried or failed over: an
-//! error partway through one node's cursor propagates to the caller as
-//! is, leaving whatever that node owned unread. Unlike streaming's
+//! connection that opened it and is never retried or failed over once
+//! open: an error partway through one node's cursor propagates to the
+//! caller as is, leaving whatever that node owned unread. Opening it
+//! falls back to the seeds when the node does not answer (ADR 0009,
+//! addendum). Unlike streaming's
 //! `GetStreamEnd`, `IterationEnd` must always be sent, even when a
 //! cursor ran dry on its own: the server does not clean up a finished
 //! cursor by itself (confirmed against the Java client, which sends
@@ -155,8 +157,8 @@ impl Drop for NodeIterator {
 /// `iter_with`. Walks one node's worth of primary-owned segments at a
 /// time (`current`), moving on to the next entry in `remaining_targets`
 /// once a node's cursor is exhausted; see the module docs for why this
-/// is sequential rather than concurrent, and why no node is retried or
-/// failed over.
+/// is sequential rather than concurrent, and why an open cursor is not
+/// retried or failed over.
 ///
 /// No `Drop` impl of its own: `current`'s own `Drop` already resolves
 /// or poisons whichever connection is active when this is dropped, and
@@ -386,6 +388,60 @@ mod tests {
         server.await.unwrap();
     }
 
+    /// Serves one node's cursor holding one entry: `IterationStart`,
+    /// two `IterationNext` (the entry, then an empty batch) and
+    /// `IterationEnd`, on the first connection `listener` accepts.
+    async fn serve_one_node_cursor(
+        listener: TcpListener,
+        iteration_id: &'static [u8],
+        key: &'static [u8],
+        value: &'static [u8],
+    ) {
+        let (mut sock, _) = listener.accept().await.unwrap();
+
+        let (id, opcode) = read_request_opcode(&mut sock).await;
+        assert_eq!(opcode, 0x31, "expected an IterationStart request");
+        let _segments_sentinel_or_len = read_vint(&mut sock).await.unwrap();
+        let mut bitset = vec![0u8; 1];
+        sock.read_exact(&mut bitset).await.unwrap();
+        let _filter_sentinel = sock.read_u8().await.unwrap();
+        let _batch_size = read_vint(&mut sock).await.unwrap();
+        let _metadata = sock.read_u8().await.unwrap();
+        let mut resp = response_header(id, 0x32, 0x00);
+        write_array(&mut resp, iteration_id);
+        sock.write_all(&resp).await.unwrap();
+
+        let (id, opcode) = read_request_opcode(&mut sock).await;
+        assert_eq!(opcode, 0x33, "expected an IterationNext request");
+        let got_id = read_array(&mut sock).await.unwrap();
+        assert_eq!(got_id, iteration_id);
+        let mut resp = response_header(id, 0x34, 0x00);
+        write_array(&mut resp, &[]);
+        write_vint(&mut resp, 1);
+        write_vint(&mut resp, 1);
+        resp.push(1);
+        resp.push(0x03);
+        resp.extend_from_slice(&1u64.to_be_bytes());
+        write_array(&mut resp, key);
+        write_array(&mut resp, value);
+        sock.write_all(&resp).await.unwrap();
+
+        let (id, opcode) = read_request_opcode(&mut sock).await;
+        assert_eq!(opcode, 0x33, "expected a second IterationNext request");
+        let _got_id = read_array(&mut sock).await.unwrap();
+        let mut resp = response_header(id, 0x34, 0x00);
+        write_array(&mut resp, &[]);
+        write_vint(&mut resp, 0);
+        sock.write_all(&resp).await.unwrap();
+
+        let (id, opcode) = read_request_opcode(&mut sock).await;
+        assert_eq!(opcode, 0x35, "expected an IterationEnd request");
+        let got_id = read_array(&mut sock).await.unwrap();
+        assert_eq!(got_id, iteration_id);
+        let resp = response_header(id, 0x36, 0x00);
+        sock.write_all(&resp).await.unwrap();
+    }
+
     /// Covers the central design decision of #53: a distributed cache's
     /// segments are spread across every node, so `CacheIterator` must
     /// open one cursor per owning node and must not stop once the
@@ -397,57 +453,6 @@ mod tests {
     /// produce).
     #[tokio::test]
     async fn cache_iterator_fans_out_sequentially_across_every_owning_node() {
-        async fn serve_one_node_cursor(
-            listener: TcpListener,
-            iteration_id: &'static [u8],
-            key: &'static [u8],
-            value: &'static [u8],
-        ) {
-            let (mut sock, _) = listener.accept().await.unwrap();
-
-            let (id, opcode) = read_request_opcode(&mut sock).await;
-            assert_eq!(opcode, 0x31, "expected an IterationStart request");
-            let _segments_sentinel_or_len = read_vint(&mut sock).await.unwrap();
-            let mut bitset = vec![0u8; 1];
-            sock.read_exact(&mut bitset).await.unwrap();
-            let _filter_sentinel = sock.read_u8().await.unwrap();
-            let _batch_size = read_vint(&mut sock).await.unwrap();
-            let _metadata = sock.read_u8().await.unwrap();
-            let mut resp = response_header(id, 0x32, 0x00);
-            write_array(&mut resp, iteration_id);
-            sock.write_all(&resp).await.unwrap();
-
-            let (id, opcode) = read_request_opcode(&mut sock).await;
-            assert_eq!(opcode, 0x33, "expected an IterationNext request");
-            let got_id = read_array(&mut sock).await.unwrap();
-            assert_eq!(got_id, iteration_id);
-            let mut resp = response_header(id, 0x34, 0x00);
-            write_array(&mut resp, &[]);
-            write_vint(&mut resp, 1);
-            write_vint(&mut resp, 1);
-            resp.push(1);
-            resp.push(0x03);
-            resp.extend_from_slice(&1u64.to_be_bytes());
-            write_array(&mut resp, key);
-            write_array(&mut resp, value);
-            sock.write_all(&resp).await.unwrap();
-
-            let (id, opcode) = read_request_opcode(&mut sock).await;
-            assert_eq!(opcode, 0x33, "expected a second IterationNext request");
-            let _got_id = read_array(&mut sock).await.unwrap();
-            let mut resp = response_header(id, 0x34, 0x00);
-            write_array(&mut resp, &[]);
-            write_vint(&mut resp, 0);
-            sock.write_all(&resp).await.unwrap();
-
-            let (id, opcode) = read_request_opcode(&mut sock).await;
-            assert_eq!(opcode, 0x35, "expected an IterationEnd request");
-            let got_id = read_array(&mut sock).await.unwrap();
-            assert_eq!(got_id, iteration_id);
-            let resp = response_header(id, 0x36, 0x00);
-            sock.write_all(&resp).await.unwrap();
-        }
-
         let node_a = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let node_a_addr = node_a.local_addr().unwrap();
         let node_b = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -502,6 +507,53 @@ mod tests {
 
         task_a.await.unwrap();
         task_b.await.unwrap();
+    }
+
+    /// Opening a node's cursor falls back to the seed when the node does
+    /// not answer, such as the internal address a server in a container
+    /// announces: any node can iterate any segments.
+    #[tokio::test]
+    async fn cache_iterator_opens_on_the_seed_when_the_owning_node_does_not_answer() {
+        let owner = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let owner_addr = owner.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (_sock, _) = owner.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let seed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let seed_addr = seed.local_addr().unwrap();
+        let seed_task = tokio::spawn(serve_one_node_cursor(seed, b"iter-seed", b"key", b"value"));
+
+        let client =
+            client_with_seeds_and_timeout(vec![seed_addr], seed_addr, Duration::from_millis(300));
+        client.inner().active.write().unwrap().topologies.insert(
+            "my-cache".to_string(),
+            Arc::new(ClusterTopology {
+                topology_id: 9,
+                servers: vec![TopologyServer {
+                    host: owner_addr.ip().to_string(),
+                    port: owner_addr.port(),
+                }],
+                hash_function_version: 3,
+                segment_owners: vec![vec![0]],
+                resolved_addrs: RwLock::new(std::collections::HashMap::new()),
+            }),
+        );
+
+        let mut iter = client.cache("my-cache").iter().await.expect("iter");
+        let entry = iter
+            .next_entry()
+            .await
+            .expect("next_entry")
+            .expect("one entry");
+        assert_eq!(
+            (entry.key, entry.value),
+            (b"key".to_vec(), b"value".to_vec())
+        );
+        assert!(iter.next_entry().await.expect("next_entry").is_none());
+
+        seed_task.await.unwrap();
     }
 
     /// Regression test for a review finding: before the fix, an error

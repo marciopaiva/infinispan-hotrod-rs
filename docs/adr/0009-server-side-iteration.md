@@ -207,3 +207,18 @@ cursor any sooner than its own five-minute reaper
 (`DefaultIterationManager`, cited above) would have anyway. The Hot
 Rod protocol gives no counter a client could check to tell the
 difference, so that question stays open.
+
+## Addendum: opening a node's cursor falls back to the seeds
+
+"No retry or failover" above also covered opening a node's cursor: when
+the node did not answer, the iteration failed. The Java client retries
+`IterationStart`, and any node can iterate any segments, since the
+server collects them from their owners. So opening a cursor now goes
+through `RemoteCache`'s retry chain: the node, then the active seed,
+then the other seeds, with the same segments.
+
+The guide's examples found this, as they found the same gap in
+streaming (ADR 0008, addendum): a server in a container announces an
+address the host often cannot reach, and every iteration against the
+guide's own setup failed. A cursor that fails once open is still not
+retried, and its segments are not rerouted.

@@ -11,9 +11,9 @@ published as prebuilt binaries in
 
 ### Fixed
 
-- `Cache::putStream` and `Cache::getStream` fall back to another node
-  when the owner of the key does not answer, as every other operation
-  does, instead of failing.
+- `Cache::putStream`, `Cache::getStream` and `Cache::iterate` fall back to
+  another node when the node they start on does not answer, as every
+  other operation does, instead of failing.
 
 ## [0.7.2] - 2026-12-12
 
