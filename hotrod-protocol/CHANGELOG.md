@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-12
+
 ### Fixed
 
 - The client keeps a cluster topology per cache, as the server sends
