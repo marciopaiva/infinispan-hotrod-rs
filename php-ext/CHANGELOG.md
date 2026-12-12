@@ -9,6 +9,12 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Fixed
+
+- `Cache::putStream` no longer fails when the value is an exact
+  multiple of 64 KiB, the extension's chunk size. `hotrod-protocol`
+  sent an empty final chunk, which the server rejects.
+
 ## [0.7.2] - 2026-12-12
 
 ### Changed
