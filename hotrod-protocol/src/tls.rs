@@ -16,6 +16,7 @@ use std::task::{Context, Poll};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::{verify_server_cert_signed_by_trust_anchor, WebPkiServerVerifier};
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{
     CertificateDer, PrivateKeyDer, ServerName, SignatureVerificationAlgorithm, UnixTime,
@@ -235,16 +236,33 @@ fn load_client_identity(
     Ok((certs, key))
 }
 
+/// The crypto provider every TLS connection uses. `ring` is the only one
+/// the crate enables, so naming it changes nothing; rustls 0.23.49
+/// deprecated the builders that look up a process-wide default instead.
+///
+/// rustls 0.23.48 also deprecated the `ring` provider, which has no
+/// post-quantum key exchange, in favour of `aws-lc-rs`. Moving to
+/// `aws-lc-rs` changes a dependency and the native build of every
+/// platform the PHP extension ships for, so it is a separate decision;
+/// until then the deprecation is allowed here and nowhere else.
+#[allow(deprecated)]
+fn crypto_provider() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 /// Builds the `rustls::ClientConfig` for one connection attempt, applying
 /// `verify_hostname` as described on the module docs.
 fn build_client_config(config: &TlsConfig, verify_hostname: bool) -> Result<ClientConfig> {
     let root_store = Arc::new(load_root_store(config.ca_certificate.as_deref())?);
 
-    let builder = ClientConfig::builder();
+    let provider = crypto_provider();
+    let builder = ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .map_err(|err| Error::TlsHandshake(format!("unsupported TLS versions: {err}")))?;
     let builder = if verify_hostname {
         builder.with_root_certificates(root_store)
     } else {
-        let inner = WebPkiServerVerifier::builder(root_store.clone())
+        let inner = WebPkiServerVerifier::builder_with_provider(root_store.clone(), provider)
             .build()
             .map_err(|err| Error::TlsHandshake(format!("failed to build verifier: {err}")))?;
         // Read from the provider this builder already resolved, not a
@@ -409,7 +427,9 @@ mod tests {
         let (certs, key) =
             load_client_identity(&(cert_pem.as_bytes().to_vec(), key_pem.as_bytes().to_vec()))
                 .unwrap();
-        ServerConfig::builder()
+        ServerConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(certs, key)
             .unwrap()
@@ -426,8 +446,13 @@ mod tests {
             load_client_identity(&(cert_pem.as_bytes().to_vec(), key_pem.as_bytes().to_vec()))
                 .unwrap();
         let client_roots = Arc::new(load_root_store(Some(client_ca_pem.as_bytes())).unwrap());
-        let client_verifier = WebPkiClientVerifier::builder(client_roots).build().unwrap();
-        ServerConfig::builder()
+        let client_verifier =
+            WebPkiClientVerifier::builder_with_provider(client_roots, crypto_provider())
+                .build()
+                .unwrap();
+        ServerConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_client_cert_verifier(client_verifier)
             .with_single_cert(certs, key)
             .unwrap()
