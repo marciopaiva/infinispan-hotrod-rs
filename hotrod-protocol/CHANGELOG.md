@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
 ### Added
 
 - `ClientIntelligence` and `ClientBuilder::client_intelligence`, with
