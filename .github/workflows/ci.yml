@@ -238,6 +238,22 @@ jobs:
         if: always()
         run: ci/infinispan/teardown.sh
 
+  guide-examples:
+    needs: test
+    runs-on: ubuntu-latest
+    # Runs the Rust client guide's examples against the server the guide
+    # starts, so an example that compiles but fails against a real
+    # server fails CI (ADR 0039).
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run the guide's examples
+        run: ci/guide/run-examples.sh
+
   cluster-test:
     needs: test
     runs-on: ubuntu-latest

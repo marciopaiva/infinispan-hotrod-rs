@@ -1,10 +1,12 @@
 //! Cache operation examples for the Rust client guide
-//! (`documentation/`). Each function is one example;
-//! the program only checks that they compile.
+//! (`documentation/`). Each function is one example. Run them against the server the
+//! guide starts, with its `demo` cache:
+//! `cargo run --example guide_cache_operations`. CI runs them against Infinispan 16.
 
-use hotrod_protocol::{Expiration, Flags, RemoteCache, Utf8Marshaller, VersionedResult};
+use hotrod_protocol::{
+    Expiration, Flags, HotRodClient, RemoteCache, Utf8Marshaller, VersionedResult,
+};
 
-#[allow(dead_code)]
 async fn basic(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::basic[]
     cache
@@ -18,7 +20,6 @@ async fn basic(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn expiration(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::expiration[]
     // Expires 60 seconds after it is written, or after 10 seconds unread.
@@ -43,7 +44,6 @@ async fn expiration(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn conditional(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::conditional[]
     let stored = cache
@@ -67,7 +67,6 @@ async fn conditional(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn versioned(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::versioned[]
     if let Some(entry) = cache.get_with_version(b"stock:item-7").await? {
@@ -90,7 +89,6 @@ async fn versioned(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn previous(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::previous[]
     let before = cache
@@ -105,7 +103,6 @@ async fn previous(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn flags(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::flags[]
     let quiet = cache.with_flags(Flags::SKIP_LISTENER_NOTIFICATION | Flags::SKIP_CACHE_LOAD);
@@ -117,7 +114,6 @@ async fn flags(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn bulk(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::bulk[]
     cache
@@ -134,7 +130,6 @@ async fn bulk(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn streams(cache: &RemoteCache, data: &[u8]) -> hotrod_protocol::Result<()> {
     // tag::streams[]
     let mut upload = cache
@@ -159,7 +154,6 @@ async fn streams(cache: &RemoteCache, data: &[u8]) -> hotrod_protocol::Result<()
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn iteration(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::iteration[]
     let mut entries = cache.iter().await?;
@@ -170,7 +164,6 @@ async fn iteration(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn typed(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::typed[]
     let names = cache.typed(Utf8Marshaller, Utf8Marshaller);
@@ -188,4 +181,29 @@ async fn typed(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-fn main() {}
+/// Connects as the guide's server setup does: `admin` on localhost.
+async fn connect() -> hotrod_protocol::Result<HotRodClient> {
+    HotRodClient::builder()
+        .server("127.0.0.1:11222")
+        .scram("admin", "password")
+        .connect()
+        .await
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> hotrod_protocol::Result<()> {
+    let client = connect().await?;
+    let cache = client.cache("demo");
+    basic(&cache).await?;
+    expiration(&cache).await?;
+    conditional(&cache).await?;
+    versioned(&cache).await?;
+    previous(&cache).await?;
+    flags(&cache).await?;
+    bulk(&cache).await?;
+    streams(&cache, &vec![7; 200 * 1024]).await?;
+    iteration(&cache).await?;
+    typed(&cache).await?;
+    println!("every cache operation example ran");
+    Ok(())
+}
