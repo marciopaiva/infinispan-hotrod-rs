@@ -64,8 +64,9 @@ deprecation signals where `rustls` is going.
 `rustls`, since it needs no C at all, and it has the hybrid key
 exchange. It is too young to be the only provider of a client that
 ships prebuilt binaries for servers whose CPUs nobody here controls:
-an x86_64 machine without ADX or BMI2, or an older virtual CPU, would
-not get the fast path. It also raises the minimum Rust version. It is
+its README lists ADX and BMI2, among others, as required on x86_64,
+which an older machine or virtual CPU may not offer. It also raises
+the minimum Rust version. It is
 worth revisiting once it is mature.
 
 ## Decision
