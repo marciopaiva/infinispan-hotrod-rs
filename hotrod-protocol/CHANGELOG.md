@@ -6,6 +6,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- TLS uses the `aws-lc-rs` crypto provider of `rustls` instead of
+  `ring`, which `rustls` deprecated (ADR 0041). The client now offers
+  the X25519MLKEM768 post-quantum hybrid key exchange first, and falls
+  back to X25519 when the server does not take it; servers on JDK 27
+  and later take it. Building the crate compiles AWS-LC, which needs a
+  C compiler, as `ring` did. The public API does not change.
+
 ## [0.10.1] - 2026-12-12
 
 ### Fixed

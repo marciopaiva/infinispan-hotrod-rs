@@ -9,6 +9,13 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Changed
+
+- TLS connections use the `aws-lc-rs` crypto provider instead of
+  `ring` (ADR 0041 in this repository), and offer the X25519MLKEM768
+  post-quantum hybrid key exchange to servers that take it. The
+  binaries grow by about 2 MB. The PHP API does not change.
+
 ## [0.7.1] - 2026-12-12
 
 ### Fixed
