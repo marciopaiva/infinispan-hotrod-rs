@@ -28,7 +28,7 @@ use crate::wire::read_string;
 /// addresses the servers announce are not reachable from the client, as
 /// with a server in a container under Docker Desktop, Podman rootless
 /// or WSL.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum ClientIntelligence {
     /// No cluster or hash information: only the configured servers are
