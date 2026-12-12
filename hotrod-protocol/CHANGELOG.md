@@ -8,6 +8,11 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `PutStream::finish` no longer sends an empty final chunk when the
+  value is an exact multiple of the chunk size. The server rejected it
+  ("Retained chunk requires a chunk length greater than 0"), so such a
+  write failed. The guide's examples, run against a real server, found
+  it.
 - `get_stream` and `put_stream*` retry opening the stream like any
   keyed operation: the key's owner, then its backups, then the seeds.
   `iter` likewise opens a node's cursor on a seed when the node does

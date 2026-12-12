@@ -174,7 +174,12 @@ impl PutStream {
     pub async fn write_chunk(&mut self, bytes: &[u8]) -> Result<()> {
         self.buffer.extend_from_slice(bytes);
         let mut sent = 0;
-        while self.buffer.len() - sent >= self.chunk_size {
+        // Strictly greater: a full chunk at the end stays buffered for
+        // `finish` to send as the final one. Sending it now would leave
+        // `finish` an empty final chunk, which the server rejects
+        // ("Retained chunk requires a chunk length greater than 0")
+        // whenever the value is an exact multiple of `chunk_size`.
+        while self.buffer.len() - sent > self.chunk_size {
             let end = sent + self.chunk_size;
             self.conn
                 .put_stream_next(self.stream_id, &self.buffer[sent..end], false)
@@ -191,6 +196,9 @@ impl PutStream {
     /// `put_stream_start` (plain success for `put_stream`, whether the
     /// key was absent for `put_stream_if_absent`, or the usual
     /// `VersionedResult` for `replace_stream_with_version`).
+    ///
+    /// The server rejects an empty final chunk, so an empty value cannot
+    /// be written through a stream: write it with `put` instead.
     pub async fn finish(mut self) -> Result<VersionedResult> {
         let chunk = std::mem::take(&mut self.buffer);
         let result = self
@@ -537,6 +545,51 @@ mod tests {
             .await
             .expect("put_stream");
         stream.write_chunk(b"abcdef").await.expect("write_chunk");
+        let result = stream.finish().await.expect("finish");
+        assert_eq!(result, VersionedResult::Success);
+
+        server.await.unwrap();
+    }
+
+    /// A value that is an exact multiple of the chunk size keeps its
+    /// last full chunk for `finish`, so the final chunk is never empty:
+    /// a real server rejects an empty final chunk.
+    #[tokio::test]
+    async fn put_stream_of_an_exact_multiple_sends_a_full_final_chunk() {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = tcp.accept().await.unwrap();
+            let (id, opcode) = read_request_opcode(&mut sock).await;
+            assert_eq!(opcode, 0xEF, "expected a PutStreamStart request");
+            let _key = read_array(&mut sock).await.unwrap();
+            let _time_units = sock.read_u8().await.unwrap();
+            let _version = sock.read_i64().await.unwrap();
+            let mut resp = response_header(id, 0xEE, 0x00);
+            resp.extend_from_slice(&5i32.to_be_bytes());
+            sock.write_all(&resp).await.unwrap();
+
+            for (expected, last) in [(b"abcd", 0u8), (b"efgh", 1u8)] {
+                let (id, opcode) = read_request_opcode(&mut sock).await;
+                assert_eq!(opcode, 0xED, "expected a PutStreamNext request");
+                assert_eq!(sock.read_i32().await.unwrap(), 5);
+                assert_eq!(sock.read_u8().await.unwrap(), last);
+                assert_eq!(read_array(&mut sock).await.unwrap(), expected);
+                sock.write_all(&response_header(id, 0xEC, 0x00))
+                    .await
+                    .unwrap();
+            }
+        });
+
+        let client = client_with_seed(addr);
+        let cache = client.cache("my-cache");
+        let mut stream = cache
+            .put_stream(b"key", Expiration::Default, Expiration::Default, 4)
+            .await
+            .expect("put_stream");
+        stream.write_chunk(b"abcd").await.expect("write_chunk");
+        stream.write_chunk(b"efgh").await.expect("write_chunk");
         let result = stream.finish().await.expect("finish");
         assert_eq!(result, VersionedResult::Success);
 
