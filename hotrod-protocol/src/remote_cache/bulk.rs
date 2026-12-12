@@ -118,6 +118,7 @@ mod tests {
         let client = client_with_seeds(vec![seed_addr], seed_addr);
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 topology_id: 9,
                 servers: vec![TopologyServer {

@@ -463,22 +463,25 @@ mod tests {
         let seed_addr = unreachable_addr().await;
         let client =
             client_with_seeds_and_timeout(vec![seed_addr], seed_addr, Duration::from_secs(5));
-        client.inner().active.write().unwrap().topology = Some(Arc::new(ClusterTopology {
-            topology_id: 9,
-            servers: vec![
-                TopologyServer {
-                    host: node_a_addr.ip().to_string(),
-                    port: node_a_addr.port(),
-                },
-                TopologyServer {
-                    host: node_b_addr.ip().to_string(),
-                    port: node_b_addr.port(),
-                },
-            ],
-            hash_function_version: 3,
-            segment_owners: vec![vec![0], vec![1]],
-            resolved_addrs: RwLock::new(std::collections::HashMap::new()),
-        }));
+        client.inner().active.write().unwrap().topologies.insert(
+            "my-cache".to_string(),
+            Arc::new(ClusterTopology {
+                topology_id: 9,
+                servers: vec![
+                    TopologyServer {
+                        host: node_a_addr.ip().to_string(),
+                        port: node_a_addr.port(),
+                    },
+                    TopologyServer {
+                        host: node_b_addr.ip().to_string(),
+                        port: node_b_addr.port(),
+                    },
+                ],
+                hash_function_version: 3,
+                segment_owners: vec![vec![0], vec![1]],
+                resolved_addrs: RwLock::new(std::collections::HashMap::new()),
+            }),
+        );
 
         let cache = client.cache("my-cache");
         let mut iter = cache.iter().await.expect("iter");

@@ -101,10 +101,7 @@ impl HotRodConnection {
             match frame {
                 Err(event) => early.push_back(event),
                 Ok(mut header) => {
-                    if let Some(update) = &header.topology_update {
-                        self.topology_id = update.topology_id as i32;
-                    }
-                    self.pending_topology_update = std::mem::take(&mut header.topology_update);
+                    self.keep_topology_update(&cache_name, header.topology_update.take());
                     return Ok(early);
                 }
             }

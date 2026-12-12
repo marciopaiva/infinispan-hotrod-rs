@@ -454,7 +454,10 @@ impl RemoteCache {
     /// owner, then the active seed, then every other configured seed
     /// (`docs/adr/0011-retry-policy-and-node-health.md`).
     async fn call(&self, key: &[u8], op: Operation) -> Result<OperationResult> {
-        let candidates = self.client.owner_and_backup_addrs(key).await?;
+        let candidates = self
+            .client
+            .owner_and_backup_addrs(&self.cache_name, key)
+            .await?;
         self.dispatch(candidates, op, true).await
     }
 
@@ -480,7 +483,10 @@ impl RemoteCache {
         pinned_generation: u64,
     ) -> Result<OperationResult> {
         self.check_pinned_cluster(pinned_cluster, pinned_generation)?;
-        let candidates = self.client.owner_and_backup_addrs(key).await?;
+        let candidates = self
+            .client
+            .owner_and_backup_addrs(&self.cache_name, key)
+            .await?;
         self.dispatch(candidates, op, false).await
     }
 
@@ -827,6 +833,7 @@ pub(crate) mod tests {
         ActiveCluster, AuthMethod, ClientInner, ClusterTopology, HotRodClient, DEFAULT_MAX_RETRIES,
         DEFAULT_SERVER_FAILURE_TIMEOUT, DEFAULT_SWITCH_BACK_CHECK_INTERVAL,
     };
+    use crate::connection::DEFAULT_TOPOLOGY_ID;
     use crate::health::NodeHealth;
     use crate::query::test_support::wrapped_scalar_bytes;
     use crate::query::QueryValue;
@@ -858,7 +865,7 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs,
                 active_seed_addr,
-                topology: None,
+                topologies: StdHashMap::new(),
             }),
             node_origin: RwLock::new(StdHashMap::new()),
             pools: RwLock::new(StdHashMap::new()),
@@ -883,8 +890,14 @@ pub(crate) mod tests {
 
     /// Shared with `typed_cache.rs`'s own tests, same reason as
     /// `client_with_seeds_and_timeout`.
-    pub(crate) fn set_topology(client: &HotRodClient, topology: ClusterTopology) {
-        client.inner().active.write().unwrap().topology = Some(Arc::new(topology));
+    pub(crate) fn set_topology(client: &HotRodClient, cache_name: &str, topology: ClusterTopology) {
+        client
+            .inner()
+            .active
+            .write()
+            .unwrap()
+            .topologies
+            .insert(cache_name.to_string(), Arc::new(topology));
     }
 
     #[tokio::test]
@@ -908,6 +921,7 @@ pub(crate) mod tests {
         // `get` below routes there instead of the seed.
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 topology_id: 9,
                 servers: vec![TopologyServer {
@@ -1204,6 +1218,7 @@ pub(crate) mod tests {
         let client = client_with_seeds(vec![seed_addr], seed_addr);
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 topology_id: 9,
                 servers: vec![
@@ -1271,6 +1286,7 @@ pub(crate) mod tests {
         let client = client_with_seeds(vec![seed_addr], seed_addr);
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 topology_id: 9,
                 servers: vec![
@@ -1323,6 +1339,7 @@ pub(crate) mod tests {
 
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 topology_id: 9,
                 servers: addrs
@@ -1420,6 +1437,7 @@ pub(crate) mod tests {
 
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 topology_id: 9,
                 servers: vec![
@@ -1477,6 +1495,7 @@ pub(crate) mod tests {
         let client = client_with_seeds(vec![owner_addr], owner_addr);
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 // Different from `response_header_with_topology`'s
                 // hardcoded new id (9), so the update below is a real
@@ -1544,6 +1563,7 @@ pub(crate) mod tests {
 
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 topology_id: 9,
                 servers: vec![TopologyServer {
@@ -1564,6 +1584,109 @@ pub(crate) mod tests {
         assert_eq!(result, None);
 
         owner_task.await.unwrap();
+    }
+
+    /// The server sends a topology per cache
+    /// (`docs/adr/0040-topology-per-cache.md`): an update that came for
+    /// one cache must not route, iterate or set the topology id of
+    /// another. Before, one shared topology made `iter` on a local cache
+    /// send the segments of a distributed one, and hang (#238).
+    #[tokio::test]
+    async fn a_topology_update_belongs_to_the_cache_it_came_for() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let seed_addr = listener.local_addr().unwrap();
+        let (seen_tx, mut seen_rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let seen_tx = seen_tx.clone();
+                tokio::spawn(async move {
+                    // Each request is a Get: header, then the key.
+                    while let Ok(magic) = stream.read_u8().await {
+                        assert_eq!(magic, 0xA0);
+                        let id = read_vlong(&mut stream).await.unwrap();
+                        let _version = stream.read_u8().await.unwrap();
+                        let opcode = stream.read_u8().await.unwrap();
+                        assert_eq!(opcode, 0x03, "expected a Get request");
+                        let cache = read_array(&mut stream).await.unwrap();
+                        let _flags = read_vint(&mut stream).await.unwrap();
+                        let _intelligence = stream.read_u8().await.unwrap();
+                        let topology_id = read_vint(&mut stream).await.unwrap() as i32;
+                        crate::wire::skip_media_type(&mut stream).await.unwrap();
+                        crate::wire::skip_media_type(&mut stream).await.unwrap();
+                        let _params = read_vint(&mut stream).await.unwrap();
+                        let _key = read_array(&mut stream).await.unwrap();
+
+                        let cache = String::from_utf8(cache).unwrap();
+                        // Only `distributed` has a topology, as a local
+                        // cache would not; it is sent until the client
+                        // presents its id.
+                        let resp = if cache == "distributed" && topology_id != 9 {
+                            response_header_with_topology(
+                                id,
+                                0x04,
+                                0x02,
+                                &[(&seed_addr.ip().to_string(), seed_addr.port())],
+                            )
+                        } else {
+                            response_header(id, 0x04, 0x02)
+                        };
+                        seen_tx.send((cache, topology_id)).unwrap();
+                        stream.write_all(&resp).await.unwrap();
+                    }
+                });
+            }
+        });
+
+        let client = client_with_seeds(vec![seed_addr], seed_addr);
+        let distributed = client.cache("distributed");
+        let local = client.cache("local");
+
+        distributed.get(b"key").await.expect("first get");
+        assert_eq!(
+            seen_rx.recv().await.unwrap(),
+            ("distributed".to_string(), DEFAULT_TOPOLOGY_ID)
+        );
+        local.get(b"key").await.expect("get on the other cache");
+        assert_eq!(
+            seen_rx.recv().await.unwrap(),
+            ("local".to_string(), DEFAULT_TOPOLOGY_ID),
+            "a new connection for another cache must not send the id of the first"
+        );
+        distributed.get(b"key").await.expect("second get");
+        assert_eq!(
+            seen_rx.recv().await.unwrap(),
+            ("distributed".to_string(), 9)
+        );
+
+        {
+            let active = client.inner().active.read().unwrap();
+            assert_eq!(active.topologies["distributed"].topology_id, 9);
+            assert!(!active.topologies.contains_key("local"));
+        }
+        assert_eq!(
+            client.nodes_and_owned_segments("local").await.unwrap(),
+            vec![(seed_addr, None, Vec::new())],
+            "a cache without a topology is iterated without a segment filter"
+        );
+        assert_eq!(
+            client
+                .nodes_and_owned_segments("distributed")
+                .await
+                .unwrap(),
+            vec![(
+                seed_addr,
+                Some(TopologyServer {
+                    host: seed_addr.ip().to_string(),
+                    port: seed_addr.port(),
+                }),
+                vec![0],
+            )]
+        );
+        assert_eq!(
+            client.owner_addr("local", b"key").await.unwrap(),
+            (seed_addr, None)
+        );
     }
 
     #[tokio::test]
@@ -1598,6 +1721,7 @@ pub(crate) mod tests {
         let client = client_with_seeds(vec![seed_addr], seed_addr);
         set_topology(
             &client,
+            "my-cache",
             ClusterTopology {
                 topology_id: 9,
                 servers: vec![TopologyServer {
@@ -1624,15 +1748,7 @@ pub(crate) mod tests {
             "the owner's pool must be evicted once its node leaves the topology"
         );
         assert_eq!(
-            client
-                .inner()
-                .active
-                .read()
-                .unwrap()
-                .topology
-                .as_ref()
-                .unwrap()
-                .servers,
+            client.inner().active.read().unwrap().topologies["my-cache"].servers,
             vec![TopologyServer {
                 host: seed_addr.ip().to_string(),
                 port: seed_addr.port(),
