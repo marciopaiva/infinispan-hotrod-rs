@@ -89,6 +89,14 @@ records, and the README of each package in `infinispan-php`,
    `infinispan.github.io` of a release; that needs a token from the
    Infinispan organization and is left out.
 
+   GitHub does not render `include::` directives, so the guide read on
+   GitHub shows neither its chapters nor its examples. Each repository
+   therefore also publishes the HTML to GitHub Pages on every push to
+   `main` that touches the guide: the Rust guide at
+   `https://marciopaiva.github.io/infinispan-hotrod-rs/` and the PHP
+   guide at `https://marciopaiva.github.io/infinispan-php/`, as
+   `cpp17-client` does. The READMEs link there.
+
 6. **The framework packages keep Markdown.** `infinispan-laravel`,
    `infinispan-symfony` and `infinispan-psr` stay with their READMEs,
    which Packagist shows and PHP developers read. The PHP guide gets a

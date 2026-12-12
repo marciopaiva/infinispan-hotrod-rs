@@ -1,0 +1,52 @@
+name: Pages
+
+# Publishes the Rust client guide (documentation/) to GitHub Pages, at
+# https://marciopaiva.github.io/infinispan-hotrod-rs/, on every push to
+# main that touches it (ADR 0039). GitHub does not render the guide's
+# include directives, so this is where the guide is read. Pull requests
+# are checked by the docs job in ci.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "documentation/**"
+      - "hotrod-protocol/examples/**"
+      - "ci/build-docs.sh"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install asciidoctor
+        run: sudo gem install asciidoctor -v 2.0.26 --no-document
+
+      - name: Build the guide
+        run: ci/build-docs.sh
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/docs
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
