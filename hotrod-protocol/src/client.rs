@@ -1391,7 +1391,10 @@ impl HotRodClient {
     /// The address to route `key` of `cache_name` to, and the topology
     /// server it came from: the segment's primary owner once a topology
     /// of that cache is known, otherwise the seed connection with no
-    /// origin.
+    /// origin. Only the tests use it now, to check address resolution
+    /// on its own; every operation, streams included, routes through
+    /// `owner_and_backup_addrs`.
+    #[cfg(test)]
     pub(crate) async fn owner_addr(
         &self,
         cache_name: &str,
@@ -1424,10 +1427,8 @@ impl HotRodClient {
     /// always appended last as the final fallback, or just the active
     /// seed alone if no topology is known yet: the retry candidate
     /// list `RemoteCache`'s dispatch loop builds for a keyed operation
-    /// (`docs/adr/0011-retry-policy-and-node-health.md`). Unlike
-    /// `owner_addr`, used by `get_stream`/`put_stream`, which pin to
-    /// one connection and never retry, so resolving backups for them
-    /// would be wasted work.
+    /// (`docs/adr/0011-retry-policy-and-node-health.md`), opening a
+    /// stream included.
     ///
     /// An owner whose host fails to resolve is skipped rather than
     /// aborting the whole list: a single bad backup should not discard

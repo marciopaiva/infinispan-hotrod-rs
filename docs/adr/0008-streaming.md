@@ -195,3 +195,27 @@ confirm the server frees the abandoned stream any sooner than its own
 housekeeping would anyway, since the Hot Rod protocol exposes no
 counter a client could check to tell the difference. That residual
 question stays open, same as before.
+
+## Addendum: opening a stream is retried
+
+"No retry, no failover" above was applied to opening a stream as well:
+`get_stream` and `put_stream*` checked out a connection to the key's
+primary owner and failed if that owner did not answer. The Java client
+does not do that. It disables retry on the `*Next` and `*End`
+operations only; `GetStreamStart` and `PutStreamStart` keep the default
+`supportRetry() = true`, and are routed and retried like any keyed
+operation.
+
+Running the guide's examples against a server in a container showed the
+cost. The server announces its container address, which the host often
+cannot reach (Docker or Podman outside Linux, or rootless). Every other
+operation waited out the timeout once, marked the address failed and
+fell back to the seed; every stream failed. The same happens in a real
+cluster when the owner of a key goes down.
+
+Opening a stream now goes through `RemoteCache`'s retry chain
+(`docs/adr/0011-retry-policy-and-node-health.md`): the owner, then its
+backups, then the seeds. Once the stream is open, nothing changes: it
+lives on that one connection and is never retried. A retried open
+cannot write anything twice, since a put stream stores nothing until
+`finish`.

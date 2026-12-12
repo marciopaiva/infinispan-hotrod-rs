@@ -3,12 +3,13 @@
 //! guide (`documentation/`). Each function is one
 //! example; the program only checks that they compile.
 
+use std::time::Duration;
+
 use hotrod_protocol::{
     AdminFlag, CacheConfig, CacheEvent, CounterConfiguration, CounterType, Expiration,
     HotRodClient, NearCacheOptions, QueryRow, QueryValue, RemoteCache, Storage,
 };
 
-#[allow(dead_code)]
 async fn listener(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::listener[]
     let mut listener = cache.listen().await?;
@@ -24,7 +25,6 @@ async fn listener(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn near_cache(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::near-cache[]
     let near = cache
@@ -38,7 +38,6 @@ async fn near_cache(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn transaction(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::transaction[]
     let mut tx = cache.begin_transaction();
@@ -62,7 +61,6 @@ async fn transaction(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn query(client: &HotRodClient, cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::query[]
     client
@@ -105,7 +103,6 @@ async fn query(client: &HotRodClient, cache: &RemoteCache) -> hotrod_protocol::R
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn counters(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     // tag::counters[]
     let counters = client.counters();
@@ -126,7 +123,6 @@ async fn counters(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn multimap(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     // tag::multimap[]
     let roles = client.multimap_cache("roles", false);
@@ -152,7 +148,6 @@ async fn multimap(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn tasks(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::tasks[]
     let result = cache
@@ -163,7 +158,6 @@ async fn tasks(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn administration(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     // tag::administration[]
     client
@@ -184,7 +178,6 @@ async fn administration(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)]
 async fn statistics(client: &HotRodClient, cache: &RemoteCache) {
     // tag::statistics[]
     let stats = cache.statistics();
@@ -199,4 +192,76 @@ async fn statistics(client: &HotRodClient, cache: &RemoteCache) {
     // end::statistics[]
 }
 
-fn main() {}
+/// Connects as the guide's server setup does: `admin` on localhost.
+async fn connect() -> hotrod_protocol::Result<HotRodClient> {
+    HotRodClient::builder()
+        .server("127.0.0.1:11222")
+        .scram("admin", "password")
+        .connect()
+        .await
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> hotrod_protocol::Result<()> {
+    let client = connect().await?;
+    let cache = client.cache("demo");
+
+    // The listener example waits for events forever: let it see one
+    // write, then stop it.
+    let listening = {
+        let cache = cache.clone();
+        tokio::spawn(async move { listener(&cache).await })
+    };
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    cache
+        .put(b"listened", b"1", Expiration::Default, Expiration::Default)
+        .await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    listening.abort();
+
+    near_cache(&cache).await?;
+
+    // Transactions, multimaps and queries need caches of their own.
+    let admin = client.administration().with_flags([AdminFlag::Volatile]);
+    admin
+        .get_or_create_cache(
+            "accounts",
+            CacheConfig::Definition(
+                "<local-cache><encoding media-type=\"application/octet-stream\"/><transaction mode=\"NON_XA\" locking=\"OPTIMISTIC\"/></local-cache>".to_string(),
+            ),
+        )
+        .await?;
+    admin
+        .get_or_create_cache(
+            "roles",
+            CacheConfig::Definition(
+                "<local-cache><encoding media-type=\"application/octet-stream\"/></local-cache>"
+                    .to_string(),
+            ),
+        )
+        .await?;
+    admin
+        .get_or_create_cache(
+            "books",
+            CacheConfig::Definition(
+                "<local-cache><encoding media-type=\"application/x-protostream\"/></local-cache>"
+                    .to_string(),
+            ),
+        )
+        .await?;
+    transaction(&client.cache("accounts")).await?;
+    multimap(&client).await?;
+
+    // Queries read Protobuf values, so they get a cache of their own,
+    // free of the raw bytes the other examples write.
+    query(&client, &client.cache("books")).await?;
+    counters(&client).await?;
+    administration(&client).await?;
+    statistics(&client, &cache).await;
+
+    // `tasks` needs a task deployed on the server, so it is only
+    // compiled.
+    let _ = tasks;
+    println!("every feature example ran");
+    Ok(())
+}
