@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-12
+
 ### Fixed
 
 - `Cache::iterate` reads every entry after operations on other caches
