@@ -236,18 +236,11 @@ fn load_client_identity(
     Ok((certs, key))
 }
 
-/// The crypto provider every TLS connection uses. `ring` is the only one
-/// the crate enables, so naming it changes nothing; rustls 0.23.49
-/// deprecated the builders that look up a process-wide default instead.
-///
-/// rustls 0.23.48 also deprecated the `ring` provider, which has no
-/// post-quantum key exchange, in favour of `aws-lc-rs`. Moving to
-/// `aws-lc-rs` changes a dependency and the native build of every
-/// platform the PHP extension ships for, so it is a separate decision;
-/// until then the deprecation is allowed here and nowhere else.
-#[allow(deprecated)]
+/// The crypto provider every TLS connection uses: `aws-lc-rs`, the
+/// provider rustls recommends, which prefers the X25519MLKEM768
+/// post-quantum hybrid key exchange when the server offers it.
 fn crypto_provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// Builds the `rustls::ClientConfig` for one connection attempt, applying
