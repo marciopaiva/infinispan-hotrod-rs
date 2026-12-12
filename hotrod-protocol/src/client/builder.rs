@@ -11,6 +11,7 @@ use super::{AuthMethod, HotRodClient};
 use crate::connection::DEFAULT_TIMEOUT;
 use crate::error::{Error, Result};
 use crate::tls::TlsConfig;
+use crate::topology::ClientIntelligence;
 
 /// Collects a client's settings and connects with all of them applied,
 /// authentication included, so no caller ever holds a client that is
@@ -43,6 +44,7 @@ pub struct ClientBuilder {
     timeout: Duration,
     max_retries: Option<usize>,
     auth: Option<AuthMethod>,
+    intelligence: ClientIntelligence,
 }
 
 impl HotRodClient {
@@ -55,6 +57,7 @@ impl HotRodClient {
             timeout: DEFAULT_TIMEOUT,
             max_retries: None,
             auth: None,
+            intelligence: ClientIntelligence::default(),
         }
     }
 }
@@ -91,6 +94,19 @@ impl ClientBuilder {
     /// `DEFAULT_TIMEOUT`.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Sets what the servers tell this client about the cluster
+    /// (`docs/adr/0042-client-intelligence.md`). The default,
+    /// `HashDistributionAware`, sends each key straight to the node that
+    /// owns it. `Basic` uses only the servers given here, which forward
+    /// each request to its owner: one more network hop, but the right
+    /// choice when the addresses the servers announce cannot be reached,
+    /// such as a server in a container under Docker Desktop, Podman
+    /// rootless or WSL.
+    pub fn client_intelligence(mut self, intelligence: ClientIntelligence) -> Self {
+        self.intelligence = intelligence;
         self
     }
 
@@ -151,7 +167,8 @@ impl ClientBuilder {
     /// exchange fails with.
     pub async fn connect(self) -> Result<HotRodClient> {
         let seeds = resolve(&self.servers).await?;
-        let client = HotRodClient::connect_with(&seeds, self.timeout, self.tls).await?;
+        let client =
+            HotRodClient::connect_with(&seeds, self.timeout, self.tls, self.intelligence).await?;
         if let Some(max_retries) = self.max_retries {
             client.set_max_retries(max_retries);
         }
@@ -178,6 +195,7 @@ impl std::fmt::Debug for ClientBuilder {
             .field("tls", &self.tls)
             .field("timeout", &self.timeout)
             .field("max_retries", &self.max_retries)
+            .field("intelligence", &self.intelligence)
             .field("auth", &mechanism)
             .finish()
     }
@@ -291,5 +309,53 @@ mod tests {
         assert!(printed.contains("SCRAM-SHA-512"), "{printed}");
         assert!(!printed.contains("s3cr3t-value"), "{printed}");
         assert!(!printed.contains("app"), "{printed}");
+    }
+
+    /// The intelligence the builder is given is the one every pooled
+    /// connection sends: `Basic` is byte 1, so the server sends no
+    /// topology and the client keeps to the servers it was given.
+    #[tokio::test]
+    async fn basic_intelligence_is_sent_on_every_pooled_connection() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        use crate::client::tests::response_header;
+        use crate::varint::{read_vint, read_vlong};
+        use crate::wire::read_array;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            // `connect`'s reachability probe: a bare TCP connect.
+            let (_probe, _) = listener.accept().await.unwrap();
+            let (mut stream, _) = listener.accept().await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), 0xA0);
+            let id = read_vlong(&mut stream).await.unwrap();
+            let _version = stream.read_u8().await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), 0x03, "expected a Get");
+            let _cache_name = read_array(&mut stream).await.unwrap();
+            let _flags = read_vint(&mut stream).await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), 1, "expected BASIC");
+            let _topology_id = read_vint(&mut stream).await.unwrap();
+            crate::wire::skip_media_type(&mut stream).await.unwrap();
+            crate::wire::skip_media_type(&mut stream).await.unwrap();
+            let _additional_params = read_vint(&mut stream).await.unwrap();
+            let _key = read_array(&mut stream).await.unwrap();
+            // A miss: status 0x02.
+            stream
+                .write_all(&response_header(id, 0x04, 0x02))
+                .await
+                .unwrap();
+        });
+
+        let client = HotRodClient::builder()
+            .server(addr.to_string())
+            .client_intelligence(ClientIntelligence::Basic)
+            .timeout(Duration::from_secs(5))
+            .connect()
+            .await
+            .expect("connect");
+        assert_eq!(client.cache("my-cache").get(b"key").await.unwrap(), None);
+
+        server.await.unwrap();
     }
 }

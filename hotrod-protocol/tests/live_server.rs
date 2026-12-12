@@ -50,9 +50,9 @@ use std::net::SocketAddr;
 use std::sync::Mutex;
 
 use hotrod_protocol::{
-    AdminFlag, CacheConfig, CacheEvent, ClientBuilder, CounterConfiguration, CounterType, Error,
-    Expiration, Flags, HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, QueryValue,
-    RemoteCache, Storage, TlsConfig, Utf8Marshaller, VersionedResult,
+    AdminFlag, CacheConfig, CacheEvent, ClientBuilder, ClientIntelligence, CounterConfiguration,
+    CounterType, Error, Expiration, Flags, HotRodClient, HotRodConnection, ListenOptions,
+    NearCacheOptions, QueryValue, RemoteCache, Storage, TlsConfig, Utf8Marshaller, VersionedResult,
 };
 
 /// Larger than any single chunk below, so a roundtrip exercises more
@@ -2654,6 +2654,58 @@ async fn iteration_after_a_counter_operation_reads_back_every_entry() {
 
     let _ = counters.strong_counter(counter_name).remove().await;
     cache.clear().await.expect("cleanup");
+}
+
+/// With `Basic` intelligence the server sends no topology, so a client
+/// reads and writes a distributed cache through the one seed it
+/// connected to and never opens a connection to another node
+/// (`docs/adr/0042-client-intelligence.md`).
+#[tokio::test]
+#[ignore]
+async fn cluster_basic_intelligence_keeps_to_the_configured_server() {
+    let _guard = lock_live_server();
+    let user = env_or("INFINISPAN_USER", "testuser");
+    let pass = env_or("INFINISPAN_PASS", "testpass");
+    let seed = cluster_seed_addrs()[0];
+    let client = HotRodClient::builder()
+        .server(seed.to_string())
+        .client_intelligence(ClientIntelligence::Basic)
+        .plain(user, pass)
+        .connect()
+        .await
+        .expect("connect");
+    let cache = client.cache(cluster_cache_name());
+
+    for i in 0..50 {
+        let key = format!("ci-basic-{i}").into_bytes();
+        cache
+            .put(&key, b"v", Expiration::Default, Expiration::Default)
+            .await
+            .expect("put");
+        assert_eq!(cache.get(&key).await.expect("get"), Some(b"v".to_vec()));
+    }
+    let mut iter = cache.iter().await.expect("iter");
+    let mut seen = 0;
+    while let Some(entry) = iter.next_entry().await.expect("next_entry") {
+        if entry.key.starts_with(b"ci-basic-") {
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 50);
+
+    let addresses: Vec<_> = client
+        .pool_statistics()
+        .into_iter()
+        .map(|pool| pool.address)
+        .collect();
+    assert!(
+        addresses.iter().all(|addr| *addr == seed),
+        "a Basic client connected beyond its seed: {addresses:?}"
+    );
+
+    for i in 0..50 {
+        let _ = cache.remove(format!("ci-basic-{i}").as_bytes()).await;
+    }
 }
 
 /// Streams a value through a distributed cache across the cluster.
