@@ -9,6 +9,14 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Fixed
+
+- `Cache::iterate` reads every entry after operations on other caches
+  or on counters (#238). The client kept one cluster topology for every
+  cache, so after `Counters::defineStrong`, for example, iterating a
+  local cache threw `TimeoutException`, and iterating a cache with more
+  segments than the last one used missed entries.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

@@ -132,9 +132,11 @@ pub struct HotRodConnection {
     next_message_id: u64,
     intelligence: ClientIntelligence,
     topology_id: i32,
-    /// The topology update parsed from the most recent response, if any.
+    /// The topology update parsed from the most recent response, if any,
+    /// with the name of the cache the request was for: the server sends
+    /// a topology per cache (`docs/adr/0040-topology-per-cache.md`).
     /// Cleared by `take_pending_topology_update`.
-    pending_topology_update: Option<TopologyUpdate>,
+    pending_topology_update: Option<(String, TopologyUpdate)>,
     timeout: Duration,
     /// The request flags of the cache handle whose operation runs now
     /// (`docs/adr/0038-request-flags.md`). `RemoteCache` sets them
@@ -341,8 +343,30 @@ impl HotRodConnection {
     /// Returns the topology update parsed from the most recently completed
     /// operation, if the server sent one, taking it so a later call returns
     /// `None` until another update arrives.
-    pub(crate) fn take_pending_topology_update(&mut self) -> Option<TopologyUpdate> {
+    pub(crate) fn take_pending_topology_update(&mut self) -> Option<(String, TopologyUpdate)> {
         self.pending_topology_update.take()
+    }
+
+    /// Keeps `update`, which came in answer to a request for
+    /// `cache_name`, for `take_pending_topology_update`. The connection
+    /// sends its own cache's topology id with every request, so it adopts
+    /// the id of an update only when the update is for that cache: an
+    /// update for another name, such as the empty name authentication
+    /// uses, belongs to that other cache
+    /// (`docs/adr/0040-topology-per-cache.md`).
+    pub(crate) fn keep_topology_update(
+        &mut self,
+        cache_name: &[u8],
+        update: Option<TopologyUpdate>,
+    ) {
+        let Some(update) = update else {
+            return;
+        };
+        if cache_name == self.cache_name.as_slice() {
+            self.topology_id = update.topology_id as i32;
+        }
+        self.pending_topology_update =
+            Some((String::from_utf8_lossy(cache_name).into_owned(), update));
     }
 
     /// Consumes the connection and hands back its raw transport. Used by
@@ -495,10 +519,7 @@ impl HotRodConnection {
             self.request_flags.bits() | extra_flags,
         )
         .await?;
-        if let Some(update) = &header.topology_update {
-            self.topology_id = update.topology_id as i32;
-        }
-        self.pending_topology_update = std::mem::take(&mut header.topology_update);
+        self.keep_topology_update(cache_name, header.topology_update.take());
         Ok((message_id, header))
     }
 }

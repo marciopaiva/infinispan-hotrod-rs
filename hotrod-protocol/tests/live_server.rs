@@ -2550,6 +2550,123 @@ async fn cache_iterator_dropped_mid_scan_does_not_affect_a_later_operation() {
     cache.clear().await.expect("cleanup");
 }
 
+/// A counter operation goes through the internal counter cache, whose
+/// topology has segments. Iterating the default cache afterwards, which
+/// is local in this fixture, must still cover it with no segment filter:
+/// with one topology shared by every cache, the server got the counter
+/// cache's segments and never answered (#238,
+/// `docs/adr/0040-topology-per-cache.md`).
+#[tokio::test]
+#[ignore]
+async fn iteration_after_a_counter_operation_reads_back_every_entry() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let user = env_or("INFINISPAN_USER", "testuser");
+    let pass = env_or("INFINISPAN_PASS", "testpass");
+    let client = HotRodClient::connect(&[addr]).await.expect("connect");
+    client
+        .authenticate_plain("", &user, &pass)
+        .await
+        .expect("authenticate");
+
+    let cache = client.cache("");
+    cache.clear().await.expect("clear");
+    let mut expected: Vec<(Vec<u8>, Vec<u8>)> = (0..5)
+        .map(|i| {
+            (
+                format!("ci-topology-key-{i}").into_bytes(),
+                format!("ci-topology-value-{i}").into_bytes(),
+            )
+        })
+        .collect();
+    for (key, value) in &expected {
+        cache
+            .put(key, value, Expiration::Default, Expiration::Default)
+            .await
+            .expect("put");
+    }
+
+    let counters = client.counters();
+    let counter_name = "ci-topology-counter";
+    counters
+        .define(
+            counter_name,
+            CounterConfiguration {
+                counter_type: CounterType::UnboundedStrong,
+                initial_value: 0,
+                storage: Storage::Volatile,
+            },
+        )
+        .await
+        .expect("define");
+
+    let mut iter = cache.iter().await.expect("iter");
+    let mut seen = Vec::new();
+    while let Some(entry) = iter.next_entry().await.expect("next_entry") {
+        seen.push((entry.key, entry.value));
+    }
+    seen.sort();
+    expected.sort();
+    assert_eq!(seen, expected);
+
+    let _ = counters.strong_counter(counter_name).remove().await;
+    cache.clear().await.expect("cleanup");
+}
+
+/// Two distributed caches with different segment counts: after an
+/// operation on the one with fewer segments, iterating the one with more
+/// must still read back every entry. With one topology shared by every
+/// cache, the client split the iteration by the segments of the last
+/// cache it used, and the entries in the higher segments were missed
+/// without an error (#238, `docs/adr/0040-topology-per-cache.md`).
+#[tokio::test]
+#[ignore]
+async fn cluster_iteration_uses_the_topology_of_its_own_cache() {
+    let _guard = lock_live_server();
+    let user = env_or("INFINISPAN_USER", "testuser");
+    let pass = env_or("INFINISPAN_PASS", "testpass");
+    let client = HotRodClient::connect(&cluster_seed_addrs())
+        .await
+        .expect("connect");
+    client
+        .authenticate_plain("", &user, &pass)
+        .await
+        .expect("authenticate");
+
+    let big = client.cache("distributed-512");
+    let small = client.cache(cluster_cache_name());
+    big.clear().await.expect("clear");
+
+    let mut expected: Vec<(Vec<u8>, Vec<u8>)> = (0..200)
+        .map(|i| {
+            (
+                format!("ci-segments-key-{i}").into_bytes(),
+                format!("ci-segments-value-{i}").into_bytes(),
+            )
+        })
+        .collect();
+    for (key, value) in &expected {
+        big.put(key, value, Expiration::Default, Expiration::Default)
+            .await
+            .unwrap_or_else(|err| panic!("put {key:?}: {err}"));
+    }
+    small.get(b"ci-segments-probe").await.expect("get");
+
+    let mut iter = big.iter().await.expect("iter");
+    let mut seen = Vec::new();
+    while let Some(entry) = iter.next_entry().await.expect("next_entry") {
+        seen.push((entry.key, entry.value));
+    }
+    seen.sort();
+    expected.sort();
+    assert_eq!(seen.len(), expected.len(), "every entry must be read back");
+    assert_eq!(seen, expected);
+
+    big.clear().await.expect("cleanup");
+}
+
 /// Same as `iteration_reads_back_every_entry_put_on_a_single_node`, but
 /// against the two-node cluster fixture (#78): this is the test that
 /// matters most for #53's central design decision, since it is the only

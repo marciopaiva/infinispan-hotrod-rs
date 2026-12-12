@@ -148,14 +148,14 @@ impl AuthMethod {
     }
 }
 
-/// The routing data from the most recently applied topology update, plus
-/// the topology id that came with it: the two are always read and
+/// The routing data from the most recently applied topology update of one
+/// cache, plus the topology id that came with it: the two are always read and
 /// written together as one `Arc`, never as two separate locks, so a
 /// concurrent reader can never observe one half updated and the other
 /// still stale (a torn read this PR's review caught in an earlier
 /// version that kept `topology_id` in its own `RwLock` next to this one).
 ///
-/// Always held behind an `Arc` in `ClientInner::topology`: `owner_addr`
+/// Always held behind an `Arc` in `ActiveCluster::topologies`: `owner_addr`
 /// clones the `Arc` under a brief read lock, then resolves and caches a
 /// DNS lookup against its own `resolved_addrs` without holding that lock.
 /// If a newer topology replaces it mid-resolution, the stale `Arc` (and
@@ -179,7 +179,7 @@ pub(crate) struct ClusterTopology {
 /// `try_promote_seed`'s switch branch
 /// (`docs/adr/0017-multi-cluster-failover.md`): the cluster's own
 /// name and seed list, whichever of those seeds is currently
-/// promoted to active, and the topology discovered against it so
+/// promoted to active, and the topologies discovered against it so
 /// far. Kept behind one lock, not four independent ones: an earlier
 /// version updated these as separate writes, so a concurrent reader
 /// (another in-flight operation racing a switch) could observe a
@@ -203,7 +203,12 @@ pub(crate) struct ActiveCluster {
     /// listed: it is the last resort every retry falls back to. Can
     /// change at runtime: see `failover_seed`.
     pub(crate) active_seed_addr: SocketAddr,
-    pub(crate) topology: Option<Arc<ClusterTopology>>,
+    /// The latest topology of each cache, by cache name. The server
+    /// sends a topology per cache, with its own id, segment count and
+    /// owners, so routing and iteration for a cache read that cache's
+    /// entry and no other (`docs/adr/0040-topology-per-cache.md`). A
+    /// cache with no entry yet routes to `active_seed_addr`.
+    pub(crate) topologies: HashMap<String, Arc<ClusterTopology>>,
 }
 
 pub(crate) struct ClientInner {
@@ -469,7 +474,7 @@ impl HotRodClient {
                             name: Self::DEFAULT_CLUSTER_NAME.to_string(),
                             seed_addrs: seed_addrs.to_vec(),
                             active_seed_addr: addr,
-                            topology: None,
+                            topologies: HashMap::new(),
                         }),
                         node_origin: RwLock::new(HashMap::new()),
                         pools: RwLock::new(HashMap::new()),
@@ -708,7 +713,7 @@ impl HotRodClient {
                     name,
                     seed_addrs,
                     active_seed_addr,
-                    topology: None,
+                    topologies: HashMap::new(),
                 },
             );
             self.0
@@ -861,7 +866,7 @@ impl HotRodClient {
         switch_to_cluster_name: Option<&str>,
         expected_generation: Option<u64>,
     ) -> Result<SocketAddr> {
-        let topology_id = self.current_topology_id();
+        let topology_id = self.current_topology_id(cache_name);
         let timeout = *self.0.timeout.read().unwrap_or_else(|p| p.into_inner());
         // The cluster whose own auth/TLS override (if any) applies: the
         // one being switched to, or, for `failover_seed`'s "same
@@ -940,7 +945,7 @@ impl HotRodClient {
                                 name: name.to_string(),
                                 seed_addrs: candidates.to_vec(),
                                 active_seed_addr: addr,
-                                topology: None,
+                                topologies: HashMap::new(),
                             },
                         );
                         // Bumped while `active`'s write lock is still
@@ -1119,7 +1124,7 @@ impl HotRodClient {
             .read()
             .unwrap_or_else(|p| p.into_inner())
             .active_seed_addr;
-        let topology_id = self.current_topology_id();
+        let topology_id = self.current_topology_id("");
         let timeout = *self.0.timeout.read().unwrap_or_else(|p| p.into_inner());
         // Validates against whichever TLS the active cluster actually
         // dials with, honoring an override already set for it rather
@@ -1329,40 +1334,48 @@ impl HotRodClient {
         Ok(())
     }
 
-    /// The topology id to send on the next request: the one carried by
-    /// the current topology, or `DEFAULT_TOPOLOGY_ID` before any topology
-    /// update has arrived. Reads `topology_id` out of the same `Arc` as
+    /// The topology id to send on the next request for `cache_name`: the
+    /// one carried by that cache's topology, or `DEFAULT_TOPOLOGY_ID`
+    /// before any topology update for it has arrived. Reads `topology_id` out of the same `Arc` as
     /// `servers`/`segment_owners`, never a separately locked field, so it
     /// can never be stale relative to them (see `ClusterTopology`'s docs).
-    fn current_topology_id(&self) -> i32 {
+    fn current_topology_id(&self, cache_name: &str) -> i32 {
         self.0
             .active
             .read()
             .unwrap_or_else(|p| p.into_inner())
-            .topology
-            .as_ref()
+            .topologies
+            .get(cache_name)
             .map_or(DEFAULT_TOPOLOGY_ID, |topology| topology.topology_id)
     }
 
-    /// `active_seed_addr` and a clone of the current topology, if any,
+    /// `active_seed_addr` and a clone of `cache_name`'s topology, if any,
     /// read together under one lock acquisition, not two: the
     /// preamble `owner_addr`, `owner_and_backup_addrs` and
     /// `nodes_and_owned_segments` each start with, so none of the
     /// three can ever pair one cluster's active seed with a
     /// different cluster's topology (see `ActiveCluster`'s own docs).
-    fn active_seed_and_topology(&self) -> (SocketAddr, Option<Arc<ClusterTopology>>) {
+    fn active_seed_and_topology(
+        &self,
+        cache_name: &str,
+    ) -> (SocketAddr, Option<Arc<ClusterTopology>>) {
         let active = self.0.active.read().unwrap_or_else(|p| p.into_inner());
-        (active.active_seed_addr, active.topology.clone())
+        (
+            active.active_seed_addr,
+            active.topologies.get(cache_name).cloned(),
+        )
     }
 
-    /// The address to route `key` to, and the topology server it came
-    /// from: the segment's primary owner once a topology is known,
-    /// otherwise the seed connection with no origin.
+    /// The address to route `key` of `cache_name` to, and the topology
+    /// server it came from: the segment's primary owner once a topology
+    /// of that cache is known, otherwise the seed connection with no
+    /// origin.
     pub(crate) async fn owner_addr(
         &self,
+        cache_name: &str,
         key: &[u8],
     ) -> Result<(SocketAddr, Option<TopologyServer>)> {
-        let (active_seed, topology) = self.active_seed_and_topology();
+        let (active_seed, topology) = self.active_seed_and_topology(cache_name);
         let Some(topology) = topology else {
             return Ok((active_seed, None));
         };
@@ -1400,9 +1413,10 @@ impl HotRodClient {
     /// active seed this always falls back to.
     pub(crate) async fn owner_and_backup_addrs(
         &self,
+        cache_name: &str,
         key: &[u8],
     ) -> Result<Vec<(SocketAddr, Option<TopologyServer>)>> {
-        let (active_seed, topology) = self.active_seed_and_topology();
+        let (active_seed, topology) = self.active_seed_and_topology(cache_name);
         let Some(topology) = topology else {
             return Ok(vec![(active_seed, None)]);
         };
@@ -1435,14 +1449,15 @@ impl HotRodClient {
     /// one at a time. Resolves and caches each address the same way
     /// `owner_addr` does for a single key.
     ///
-    /// Without a topology yet (a single-node cache, or no update has
-    /// arrived), returns just the seed with an empty segment list: `None`
+    /// Without a topology of `cache_name` yet (a local cache, or no update
+    /// has arrived), returns just the seed with an empty segment list: `None`
     /// segments on `IterationStart` means no filter, so the seed's own
     /// iterator already covers the whole cache.
     pub(crate) async fn nodes_and_owned_segments(
         &self,
+        cache_name: &str,
     ) -> Result<Vec<(SocketAddr, Option<TopologyServer>, Vec<u32>)>> {
-        let (active_seed, topology) = self.active_seed_and_topology();
+        let (active_seed, topology) = self.active_seed_and_topology(cache_name);
         let Some(topology) = topology else {
             return Ok(vec![(active_seed, None, Vec::new())]);
         };
@@ -1577,7 +1592,7 @@ impl HotRodClient {
         cache_name: &str,
         origin: Option<TopologyServer>,
     ) -> Result<HotRodConnection> {
-        let topology_id = self.current_topology_id();
+        let topology_id = self.current_topology_id(cache_name);
         let timeout = *self.0.timeout.read().unwrap_or_else(|p| p.into_inner());
         let (auth, tls) = self.effective_auth_and_tls(&self.active_cluster_name());
         let mut conn = HotRodConnection::connect_hash_aware(
@@ -1624,20 +1639,26 @@ impl HotRodClient {
     }
 
     /// Applies whatever topology update `conn` parsed from its last
-    /// response, if any, and reconciles every pool against it: an
-    /// address whose origin server is no longer listed has left the
-    /// cluster, so every pool for that address, across every cache, is
-    /// closed and dropped rather than kept open forever. The seed address
+    /// response, if any, as the topology of the cache that response was
+    /// for (`docs/adr/0040-topology-per-cache.md`), and reconciles every
+    /// pool against the topologies now known: an address whose origin
+    /// server no topology lists any more has left the cluster, so every
+    /// pool for that address, across every cache, is closed and dropped
+    /// rather than kept open forever. A server one cache's topology still
+    /// lists stays, so a cache that lives on a subset of the nodes does
+    /// not evict the pools other caches use on the rest. The seed address
     /// is always kept regardless, since it is the permanent retry
     /// fallback.
     ///
     /// Also lifts every node's quarantine (`node_health.clear_all()`)
-    /// when the topology id actually changed: a new topology already
-    /// means the cluster's membership view changed, so stale quarantine
-    /// state from before it should not outlive it
-    /// (`docs/adr/0011-retry-policy-and-node-health.md`).
+    /// when a cache's topology is replaced by one with another id: a new
+    /// topology means the cluster's membership view changed, so stale
+    /// quarantine state from before it should not outlive it
+    /// (`docs/adr/0011-retry-policy-and-node-health.md`). The first
+    /// topology of a cache does not: learning about one more cache says
+    /// nothing about the nodes.
     pub(crate) fn record_topology_update(&self, conn: &mut HotRodConnection) {
-        let Some(update) = conn.take_pending_topology_update() else {
+        let Some((cache_name, update)) = conn.take_pending_topology_update() else {
             return;
         };
 
@@ -1649,20 +1670,22 @@ impl HotRodClient {
             resolved_addrs: RwLock::new(HashMap::new()),
         });
 
-        // `old_topology_id` read and `topology` written under the
-        // same lock acquisition as `active_seed`, not three separate
-        // ones: see `ActiveCluster`'s own docs.
-        let active_seed = {
+        // The previous id read, the topology written and the servers
+        // every topology lists collected under the same lock acquisition
+        // as `active_seed`, not separate ones: see `ActiveCluster`'s own
+        // docs.
+        let (active_seed, listed) = {
             let mut active = self.0.active.write().unwrap_or_else(|p| p.into_inner());
-            let old_topology_id = active
-                .topology
-                .as_ref()
-                .map_or(DEFAULT_TOPOLOGY_ID, |topology| topology.topology_id);
-            if new_topology.topology_id != old_topology_id {
+            let previous = active.topologies.insert(cache_name, new_topology.clone());
+            if previous.is_some_and(|old| old.topology_id != new_topology.topology_id) {
                 self.0.node_health.clear_all();
             }
-            active.topology = Some(new_topology.clone());
-            active.active_seed_addr
+            let listed: Vec<TopologyServer> = active
+                .topologies
+                .values()
+                .flat_map(|topology| topology.servers.iter().cloned())
+                .collect();
+            (active.active_seed_addr, listed)
         };
         let node_origin = self.0.node_origin.read().unwrap_or_else(|p| p.into_inner());
         let stale_addrs: Vec<SocketAddr> = node_origin
@@ -1671,7 +1694,7 @@ impl HotRodClient {
                 addr != active_seed
                     && origin
                         .as_ref()
-                        .is_some_and(|origin| !new_topology.servers.contains(origin))
+                        .is_some_and(|origin| !listed.contains(origin))
             })
             .map(|(&addr, _)| addr)
             .collect();
@@ -1726,7 +1749,7 @@ impl HotRodClient {
     /// `docs/adr/0019-multicluster-listener-and-pool-cleanup.md`.
     fn evict_abandoned_cluster(&self, old: &ActiveCluster) {
         let mut addrs = old.seed_addrs.clone();
-        if let Some(topology) = &old.topology {
+        for topology in old.topologies.values() {
             addrs.extend(
                 topology
                     .resolved_addrs
@@ -1909,7 +1932,7 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs: vec![],
                 active_seed_addr: "127.0.0.1:1".parse().unwrap(),
-                topology: None,
+                topologies: HashMap::new(),
             }),
             node_origin: RwLock::new(HashMap::new()),
             pools: RwLock::new(HashMap::new()),
@@ -1948,13 +1971,16 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs: vec![seed_addr],
                 active_seed_addr: seed_addr,
-                topology: Some(Arc::new(ClusterTopology {
-                    topology_id: 1,
-                    servers: vec![],
-                    hash_function_version: 0,
-                    segment_owners: vec![],
-                    resolved_addrs: RwLock::new(HashMap::new()),
-                })),
+                topologies: HashMap::from([(
+                    "my-cache".to_string(),
+                    Arc::new(ClusterTopology {
+                        topology_id: 1,
+                        servers: vec![],
+                        hash_function_version: 0,
+                        segment_owners: vec![],
+                        resolved_addrs: RwLock::new(HashMap::new()),
+                    }),
+                )]),
             }),
             node_origin: RwLock::new(HashMap::new()),
             pools: RwLock::new(HashMap::new()),
@@ -2023,7 +2049,7 @@ pub(crate) mod tests {
             .add_cluster("dr", vec![dr_seed])
             .expect("add_cluster should succeed");
         assert!(
-            client.inner().active.read().unwrap().topology.is_some(),
+            !client.inner().active.read().unwrap().topologies.is_empty(),
             "test setup should start with a known topology"
         );
 
@@ -2037,8 +2063,8 @@ pub(crate) mod tests {
             assert_eq!(active.active_seed_addr, dr_seed);
             assert_eq!(active.seed_addrs, vec![dr_seed]);
             assert!(
-                active.topology.is_none(),
-                "switching clusters should discard the old cluster's topology"
+                active.topologies.is_empty(),
+                "switching clusters should discard the old cluster's topologies"
             );
         }
 
@@ -2337,36 +2363,48 @@ pub(crate) mod tests {
             .await
             .expect("connect to seed");
 
-        client.0.active.write().unwrap().topology = Some(Arc::new(ClusterTopology {
-            topology_id: 9,
-            servers: vec![TopologyServer {
-                host: addr.ip().to_string(),
-                port: addr.port(),
-            }],
-            hash_function_version: 3,
-            segment_owners: vec![vec![0]],
-            resolved_addrs: RwLock::new(HashMap::new()),
-        }));
+        client.0.active.write().unwrap().topologies.insert(
+            "my-cache".to_string(),
+            Arc::new(ClusterTopology {
+                topology_id: 9,
+                servers: vec![TopologyServer {
+                    host: addr.ip().to_string(),
+                    port: addr.port(),
+                }],
+                hash_function_version: 3,
+                segment_owners: vec![vec![0]],
+                resolved_addrs: RwLock::new(HashMap::new()),
+            }),
+        );
 
-        let (first, _origin) = client.owner_addr(b"key").await.expect("first resolution");
+        let (first, _origin) = client
+            .owner_addr("my-cache", b"key")
+            .await
+            .expect("first resolution");
         assert_eq!(first, addr);
 
         // Replace the topology with one whose hostname does not resolve,
         // but carrying forward the already-populated `resolved_addrs`: if
         // `owner_addr` re-resolved instead of using that cache, this call
         // would fail.
-        let topology = client.0.active.read().unwrap().topology.clone().unwrap();
+        let topology = client.0.active.read().unwrap().topologies["my-cache"].clone();
         let mut broken_servers = topology.servers.clone();
         broken_servers[0].host = "this-hostname-does-not-resolve.invalid".to_string();
-        client.0.active.write().unwrap().topology = Some(Arc::new(ClusterTopology {
-            topology_id: topology.topology_id,
-            servers: broken_servers,
-            hash_function_version: topology.hash_function_version,
-            segment_owners: topology.segment_owners.clone(),
-            resolved_addrs: RwLock::new(topology.resolved_addrs.read().unwrap().clone()),
-        }));
+        client.0.active.write().unwrap().topologies.insert(
+            "my-cache".to_string(),
+            Arc::new(ClusterTopology {
+                topology_id: topology.topology_id,
+                servers: broken_servers,
+                hash_function_version: topology.hash_function_version,
+                segment_owners: topology.segment_owners.clone(),
+                resolved_addrs: RwLock::new(topology.resolved_addrs.read().unwrap().clone()),
+            }),
+        );
 
-        let (second, _origin) = client.owner_addr(b"key").await.expect("cached resolution");
+        let (second, _origin) = client
+            .owner_addr("my-cache", b"key")
+            .await
+            .expect("cached resolution");
         assert_eq!(second, addr);
     }
 
@@ -2383,18 +2421,21 @@ pub(crate) mod tests {
             .await
             .expect("connect to seed");
 
-        client.0.active.write().unwrap().topology = Some(Arc::new(ClusterTopology {
-            topology_id: 9,
-            servers: vec![TopologyServer {
-                host: "this-hostname-does-not-resolve.invalid".to_string(),
-                port: 7000,
-            }],
-            hash_function_version: 3,
-            segment_owners: vec![vec![0]],
-            resolved_addrs: RwLock::new(HashMap::new()),
-        }));
+        client.0.active.write().unwrap().topologies.insert(
+            "my-cache".to_string(),
+            Arc::new(ClusterTopology {
+                topology_id: 9,
+                servers: vec![TopologyServer {
+                    host: "this-hostname-does-not-resolve.invalid".to_string(),
+                    port: 7000,
+                }],
+                hash_function_version: 3,
+                segment_owners: vec![vec![0]],
+                resolved_addrs: RwLock::new(HashMap::new()),
+            }),
+        );
 
-        let result = client.owner_addr(b"key").await;
+        let result = client.owner_addr("my-cache", b"key").await;
         assert!(matches!(result, Err(Error::Io(_))));
     }
 
@@ -2412,7 +2453,7 @@ pub(crate) mod tests {
             .expect("connect to seed");
 
         let targets = client
-            .nodes_and_owned_segments()
+            .nodes_and_owned_segments("my-cache")
             .await
             .expect("nodes_and_owned_segments");
         assert_eq!(targets, vec![(addr, None, Vec::new())]);
@@ -2437,19 +2478,22 @@ pub(crate) mod tests {
             .await
             .expect("connect to seed");
 
-        client.0.active.write().unwrap().topology = Some(Arc::new(ClusterTopology {
-            topology_id: 9,
-            servers: vec![TopologyServer {
-                host: addr.ip().to_string(),
-                port: addr.port(),
-            }],
-            hash_function_version: 3,
-            segment_owners: vec![vec![0], vec![]],
-            resolved_addrs: RwLock::new(HashMap::new()),
-        }));
+        client.0.active.write().unwrap().topologies.insert(
+            "my-cache".to_string(),
+            Arc::new(ClusterTopology {
+                topology_id: 9,
+                servers: vec![TopologyServer {
+                    host: addr.ip().to_string(),
+                    port: addr.port(),
+                }],
+                hash_function_version: 3,
+                segment_owners: vec![vec![0], vec![]],
+                resolved_addrs: RwLock::new(HashMap::new()),
+            }),
+        );
 
         let targets = client
-            .nodes_and_owned_segments()
+            .nodes_and_owned_segments("my-cache")
             .await
             .expect("nodes_and_owned_segments");
 
@@ -2494,16 +2538,19 @@ pub(crate) mod tests {
         ];
         // Segments 0 and 2 primary-owned by server 0, segment 1 by
         // server 1.
-        client.0.active.write().unwrap().topology = Some(Arc::new(ClusterTopology {
-            topology_id: 9,
-            servers,
-            hash_function_version: 3,
-            segment_owners: vec![vec![0], vec![1], vec![0]],
-            resolved_addrs: RwLock::new(HashMap::new()),
-        }));
+        client.0.active.write().unwrap().topologies.insert(
+            "my-cache".to_string(),
+            Arc::new(ClusterTopology {
+                topology_id: 9,
+                servers,
+                hash_function_version: 3,
+                segment_owners: vec![vec![0], vec![1], vec![0]],
+                resolved_addrs: RwLock::new(HashMap::new()),
+            }),
+        );
 
         let mut targets = client
-            .nodes_and_owned_segments()
+            .nodes_and_owned_segments("my-cache")
             .await
             .expect("nodes_and_owned_segments");
         targets.sort_by_key(|(addr, _, _)| *addr);
@@ -2545,7 +2592,7 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs: vec![seed_addr],
                 active_seed_addr: seed_addr,
-                topology: None,
+                topologies: HashMap::new(),
             }),
             node_origin: RwLock::new(HashMap::new()),
             pools: RwLock::new(HashMap::new()),
@@ -2635,7 +2682,7 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs: vec![seed_addr],
                 active_seed_addr: seed_addr,
-                topology: None,
+                topologies: HashMap::new(),
             }),
             node_origin: RwLock::new(HashMap::new()),
             pools: RwLock::new(HashMap::new()),
@@ -2723,7 +2770,7 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs: vec!["127.0.0.1:1".parse().unwrap()],
                 active_seed_addr: "127.0.0.1:1".parse().unwrap(),
-                topology: None,
+                topologies: HashMap::new(),
             }),
             node_origin: RwLock::new(HashMap::new()),
             pools: RwLock::new(HashMap::new()),
@@ -2776,7 +2823,7 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs: vec![seed_addr],
                 active_seed_addr: seed_addr,
-                topology: None,
+                topologies: HashMap::new(),
             }),
             node_origin: RwLock::new(HashMap::new()),
             pools: RwLock::new(HashMap::new()),
@@ -2863,7 +2910,7 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs: vec![default_addr],
                 active_seed_addr: default_addr,
-                topology: None,
+                topologies: HashMap::new(),
             }),
             node_origin: RwLock::new(HashMap::new()),
             pools: RwLock::new(HashMap::new()),
@@ -2925,7 +2972,7 @@ pub(crate) mod tests {
                 name: HotRodClient::DEFAULT_CLUSTER_NAME.to_string(),
                 seed_addrs: vec![dead_addr],
                 active_seed_addr: dead_addr,
-                topology: None,
+                topologies: HashMap::new(),
             }),
             node_origin: RwLock::new(HashMap::new()),
             pools: RwLock::new(HashMap::new()),

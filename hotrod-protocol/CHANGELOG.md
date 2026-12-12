@@ -6,6 +6,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The client keeps a cluster topology per cache, as the server sends
+  them (ADR 0040, #238). It kept one for the whole client, replaced by
+  the last update whatever cache it came for, so a cache was routed and
+  iterated with the topology of another. `iter` on a local cache after
+  a counter operation timed out, and `iter` on a cache with more
+  segments than the last one used missed entries without an error.
+
 ## [0.10.0] - 2026-12-10
 
 ### Added

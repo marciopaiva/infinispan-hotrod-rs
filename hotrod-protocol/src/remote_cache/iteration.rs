@@ -37,7 +37,11 @@ impl RemoteCache {
     /// reach it surfaces here rather than on the first `next_entry`
     /// call.
     pub async fn iter_with(&self, options: IterationOptions) -> Result<CacheIterator> {
-        let mut targets: VecDeque<_> = self.client.nodes_and_owned_segments().await?.into();
+        let mut targets: VecDeque<_> = self
+            .client
+            .nodes_and_owned_segments(&self.cache_name)
+            .await?
+            .into();
         let current = match targets.pop_front() {
             Some((addr, origin, segments)) => Some(
                 self.open_node_iterator(addr, origin, segments, &options)

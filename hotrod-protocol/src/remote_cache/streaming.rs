@@ -23,7 +23,7 @@ impl RemoteCache {
     /// over if that connection fails afterward: see
     /// `docs/adr/0008-streaming.md`.
     pub async fn get_stream(&self, key: &[u8], batch_size: u32) -> Result<Option<GetStream>> {
-        let (addr, origin) = self.client.owner_addr(key).await?;
+        let (addr, origin) = self.client.owner_addr(&self.cache_name, key).await?;
         let mut guard = self.client.checkout(addr, &self.cache_name, origin).await?;
         let start = guard.get_stream_start(key, batch_size).await?;
         // Applied regardless of a hit or a miss: the response can carry
@@ -99,7 +99,7 @@ impl RemoteCache {
         version: i64,
         chunk_size: usize,
     ) -> Result<PutStream> {
-        let (addr, origin) = self.client.owner_addr(key).await?;
+        let (addr, origin) = self.client.owner_addr(&self.cache_name, key).await?;
         let mut guard = self.client.checkout(addr, &self.cache_name, origin).await?;
         let stream_id = guard
             .put_stream_start(key, lifespan, max_idle, version)

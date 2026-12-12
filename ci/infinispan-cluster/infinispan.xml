@@ -16,6 +16,10 @@
    <cache-container name="default" statistics="true">
       <transport cluster="${infinispan.cluster.name:cluster}" stack="${infinispan.cluster.stack:tcp}" node-name="${infinispan.node.name:}"/>
       <distributed-cache name="distributed" statistics="true"/>
+      <!-- More segments than "distributed", so a client that iterated
+           one cache with the topology of the other would miss entries
+           (docs/adr/0040-topology-per-cache.md). -->
+      <distributed-cache name="distributed-512" segments="512" statistics="true"/>
       <security>
          <authorization/>
       </security>
