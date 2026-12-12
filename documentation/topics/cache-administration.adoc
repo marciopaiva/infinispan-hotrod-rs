@@ -11,4 +11,4 @@ include::{rust_examples}/guide_features.rs[tag=administration,indent=0]
 `CacheConfig::Definition` takes the configuration as XML, JSON or YAML.
 `CacheConfig::Template` names a template the server already has.
 `AdminFlag::Volatile` keeps the cache out of the server's persistent configuration, so it is gone after a restart.
-The same handle reindexes caches, updates index schemas and configuration attributes, assigns aliases, and manages templates.
+The same handle reindexes a cache (`reindex_cache`), updates its index schema (`update_index_schema`) and a configuration attribute (`update_configuration_attribute`), assigns an alias (`assign_alias`), and manages templates (`create_template`, `remove_template`).

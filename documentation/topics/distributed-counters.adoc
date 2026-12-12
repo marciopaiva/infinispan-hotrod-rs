@@ -1,7 +1,7 @@
 == Distributed Counters
 
 Counters are numbers the whole cluster shares.
-A strong counter is exact and can have bounds; a weak counter is faster under contention but has no compare-and-swap.
+A `StrongCounter` is exact and can have bounds; a `WeakCounter` is faster under contention but has no `compare_and_swap` or `get_and_set`.
 
 Define a counter once, then update it from anywhere:
 
