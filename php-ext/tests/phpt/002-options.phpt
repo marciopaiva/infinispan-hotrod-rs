@@ -19,6 +19,8 @@ $cases = [
     ['servers' => '127.0.0.1:1', 'clusters' => 'backup'],
     ['servers' => '127.0.0.1:1', 'clusters' => ['backup' => []]],
     ['servers' => '127.0.0.1:1', 'server_failure_timeout' => -1],
+    ['servers' => '127.0.0.1:1', 'intelligence' => 'smart'],
+    ['servers' => '127.0.0.1:1', 'intelligence' => 1],
 ];
 foreach ($cases as $options) {
     try {
@@ -47,4 +49,6 @@ option `oauth_token` cannot be combined with `username` and `password`
 option `clusters` must be an array from a cluster name to its servers
 option `clusters.backup` must name at least one server
 option `server_failure_timeout` must be 0 or a positive number of seconds
+option `intelligence`: `smart` is not one of basic or hash_distribution_aware
+option `intelligence` must be a string
 int(0)

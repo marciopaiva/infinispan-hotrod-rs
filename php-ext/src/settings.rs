@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use ext_php_rs::exception::PhpResult;
 use ext_php_rs::types::{ZendHashTable, Zval};
-use hotrod_protocol::{ClientBuilder, HotRodClient, TlsConfig};
+use hotrod_protocol::{ClientBuilder, ClientIntelligence, HotRodClient, TlsConfig};
 
 use crate::errors::invalid;
 
@@ -31,6 +31,9 @@ pub(crate) struct Settings {
     /// `None` keeps the client's default; `Some(None)` disables
     /// quarantining a failed server.
     pub(crate) server_failure_timeout_millis: Option<Option<u64>>,
+    /// `None` keeps the client's default, or the URI's
+    /// `client_intelligence` (ADR 0042).
+    pub(crate) intelligence: Option<ClientIntelligence>,
 }
 
 /// A `uri` option, parsed once into a builder: the files it names are
@@ -118,6 +121,7 @@ const KNOWN: &[&str] = &[
     "oauth_token",
     "clusters",
     "server_failure_timeout",
+    "intelligence",
 ];
 const KNOWN_TLS: &[&str] = &["server_name", "ca_file", "cert_file", "key_file"];
 
@@ -180,6 +184,9 @@ impl Settings {
             }
             if given("max_retries") && keys.contains(&"max_retries") {
                 return Err(clash("max_retries", "sets max_retries"));
+            }
+            if given("intelligence") && keys.contains(&"client_intelligence") {
+                return Err(clash("intelligence", "sets client_intelligence"));
             }
         }
 
@@ -302,6 +309,19 @@ impl Settings {
             ),
         };
 
+        let intelligence = match optional_string(options, "intelligence")? {
+            None => None,
+            Some(name) => Some(match name.to_ascii_lowercase().as_str() {
+                "basic" => ClientIntelligence::Basic,
+                "hash_distribution_aware" => ClientIntelligence::HashDistributionAware,
+                _ => {
+                    return Err(invalid(format!(
+                        "option `intelligence`: `{name}` is not one of basic or hash_distribution_aware"
+                    )))
+                }
+            }),
+        };
+
         Ok(Self {
             uri,
             servers,
@@ -311,6 +331,7 @@ impl Settings {
             max_retries,
             clusters,
             server_failure_timeout_millis,
+            intelligence,
         })
     }
 
@@ -324,6 +345,9 @@ impl Settings {
         }
         if let Some(max_retries) = self.max_retries {
             builder = builder.max_retries(max_retries);
+        }
+        if let Some(intelligence) = self.intelligence {
+            builder = builder.client_intelligence(intelligence);
         }
         if let Some(tls) = &self.tls {
             builder = builder.tls(TlsConfig {

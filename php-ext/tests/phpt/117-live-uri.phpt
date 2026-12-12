@@ -25,8 +25,23 @@ $other = new Infinispan\Client([
     'timeout' => 3,
 ]);
 var_dump($other->cache('default')->get($key));
+
+// BASIC intelligence, as an option and in the URI (ADR 0042).
+$basic = new Infinispan\Client([
+    'servers' => $server,
+    'username' => $user,
+    'password' => $pass,
+    'intelligence' => 'basic',
+]);
+var_dump($basic->cache('default')->get($key));
+$fromUri = new Infinispan\Client([
+    'uri' => 'hotrod://' . rawurlencode($user) . ':' . rawurlencode($pass) . "@$server?client_intelligence=BASIC",
+]);
+var_dump($fromUri->cache('default')->get($key));
 $cache->remove($key);
 ?>
 --EXPECT--
+string(10) "from a URI"
+string(10) "from a URI"
 string(10) "from a URI"
 string(10) "from a URI"
