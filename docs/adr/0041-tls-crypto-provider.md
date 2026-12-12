@@ -44,6 +44,30 @@ group too. The JDK adds it in JDK 27 (JEP 527). The `infinispan/server`
 images run JDK 21 (15.1) and JDK 25 (16.0 and 16.3), so against them
 the client negotiates X25519 with either provider.
 
+### Alternatives
+
+Surveyed on crates.io and in the rustls documentation on 2026-12-12:
+
+| Provider | Builds | Post-quantum | State |
+| --- | --- | --- | --- |
+| `ring` (today) | C and assembly, bundled | no | security-only maintenance by the rustls team since 2025 (RUSTSEC-2025-0007 was withdrawn for that reason); `rustls` 0.24 moves it to its own crate, `rustls-ring` |
+| `aws-lc-rs` | C and assembly, bundled | yes | the `rustls` default; maintained by AWS; moves to `rustls-aws-lc-rs` in 0.24 |
+| `rustls-graviola` | Rust and assembly only, no C | yes, X25519MLKEM768 | by the author of `rustls`, 0.4.6; its README asks for caution, as the project is new; x86_64 and aarch64 only, with CPU features such as AVX2, ADX and BMI2 required; needs Rust 1.89 |
+| `rustls-rustcrypto` | pure Rust | no stable release | 0.1.0-pre.0, labelled experimental |
+| `rustls-openssl`, `rustls-symcrypt`, `rustls-mbedcrypto-provider`, `boring-rustls-provider` | link OpenSSL, SymCrypt, Mbed TLS or BoringSSL | varies | each brings a C library of its own, the dependency ADR 0004 chose `rustls` to avoid |
+
+`ring` could stay: it is maintained for security fixes and `rustls`
+keeps a provider for it. But it gets no new algorithms, and the
+deprecation signals where `rustls` is going.
+
+`rustls-graviola` is the closest fit to the reason ADR 0004 picked
+`rustls`, since it needs no C at all, and it has the hybrid key
+exchange. It is too young to be the only provider of a client that
+ships prebuilt binaries for servers whose CPUs nobody here controls:
+an x86_64 machine without ADX or BMI2, or an older virtual CPU, would
+not get the fast path. It also raises the minimum Rust version. It is
+worth revisiting once it is mature.
+
 ## Decision
 
 1. **Use `aws-lc-rs`, with `prefer-post-quantum`.** `rustls` gets the
