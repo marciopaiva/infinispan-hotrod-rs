@@ -16,12 +16,13 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use crate::client::HotRodClient;
-use crate::connection::{HotRodConnection, VersionedResult, VersionedValue};
+use crate::connection::{HotRodConnection, StreamStart, VersionedResult, VersionedValue};
 use crate::counter::CounterConfiguration;
 use crate::error::{Error, Result};
 use crate::health::NodeHealth;
 use crate::marshall::Marshaller;
 use crate::near_cache::{NearCacheOptions, NearCachedCache};
+use crate::pool::PooledGuard;
 use crate::query::QueryResult;
 use crate::stats::ClientStatistics;
 use crate::topology::TopologyServer;
@@ -53,7 +54,7 @@ mod transactions;
 /// mut HotRodConnection) -> _` bound that returning a future borrowed from
 /// `&'c mut HotRodConnection` would need, since a closure body has a single
 /// fixed lifetime, not one universally quantified per call.
-enum Operation {
+pub(crate) enum Operation {
     Get(Vec<u8>),
     Put(Vec<u8>, Vec<u8>, Expiration, Expiration),
     PutIfAbsent(Vec<u8>, Vec<u8>, Expiration, Expiration),
@@ -176,7 +177,7 @@ impl Operation {
     }
 }
 
-enum OperationResult {
+pub(crate) enum OperationResult {
     Get(Option<Vec<u8>>),
     Put,
     Bool(bool),
@@ -202,6 +203,28 @@ enum OperationResult {
     MultimapPut,
     MultimapSize(u64),
     PrepareTransaction,
+}
+
+/// What one attempt of `RemoteCache::dispatch_with` runs.
+pub(crate) enum Attempt<'a> {
+    Op(&'a Operation),
+    GetStreamStart {
+        key: &'a [u8],
+        batch_size: u32,
+    },
+    PutStreamStart {
+        key: &'a [u8],
+        lifespan: Expiration,
+        max_idle: Expiration,
+        version: i64,
+    },
+}
+
+/// What an `Attempt` yields, variant for variant.
+pub(crate) enum Attempted {
+    Op(OperationResult),
+    GetStreamStart(Option<StreamStart>),
+    PutStreamStart(i32),
 }
 
 async fn run_operation(conn: &mut HotRodConnection, op: &Operation) -> Result<OperationResult> {
@@ -561,6 +584,29 @@ impl RemoteCache {
         op: Operation,
         cross_cluster_failover: bool,
     ) -> Result<OperationResult> {
+        match self
+            .dispatch_with(candidates, cross_cluster_failover, Attempt::Op(&op))
+            .await?
+        {
+            (Attempted::Op(value), _guard) => Ok(value),
+            _ => unreachable!("Attempt::Op always yields Attempted::Op"),
+        }
+    }
+
+    /// The retry chain `dispatch` describes, running `attempt` on each
+    /// attempt's connection and handing the connection back with the
+    /// result. `dispatch` drops it, returning it to the pool; opening a
+    /// stream keeps it, since the stream lives on that one connection
+    /// (`docs/adr/0008-streaming.md`). An enum rather than a closure:
+    /// an async closure borrowing the connection makes the futures of
+    /// every operation lose their general `Send`, so they could no
+    /// longer be spawned.
+    pub(crate) async fn dispatch_with(
+        &self,
+        candidates: Vec<(SocketAddr, Option<TopologyServer>)>,
+        cross_cluster_failover: bool,
+        attempt: Attempt<'_>,
+    ) -> Result<(Attempted, PooledGuard)> {
         let node_health = self.client.node_health();
         let mut queue = filter_quarantined(
             candidates,
@@ -634,16 +680,20 @@ impl RemoteCache {
             tried.insert(addr);
 
             let outcome = match self.client.checkout(addr, &self.cache_name, origin).await {
-                Ok(mut guard) => self.run_and_record(&mut guard, &op).await.inspect(|_| {
-                    self.client.record_topology_update(&mut guard);
-                }),
+                Ok(mut guard) => match self.run_attempt(&mut guard, &attempt).await {
+                    Ok(value) => {
+                        self.client.record_topology_update(&mut guard);
+                        Ok((value, guard))
+                    }
+                    Err(err) => Err(err),
+                },
                 Err(err) => Err(err),
             };
 
             match outcome {
-                Ok(value) => {
+                Ok(done) => {
                     node_health.clear(addr);
-                    return Ok(value);
+                    return Ok(done);
                 }
                 Err(err) => {
                     if !matches!(err, Error::Io(_) | Error::Timeout(_)) {
@@ -653,6 +703,30 @@ impl RemoteCache {
                     last_err = Some(err);
                 }
             }
+        }
+    }
+
+    /// Runs one attempt of `dispatch_with` on `guard`.
+    async fn run_attempt(
+        &self,
+        guard: &mut PooledGuard,
+        attempt: &Attempt<'_>,
+    ) -> Result<Attempted> {
+        match *attempt {
+            Attempt::Op(op) => self.run_and_record(guard, op).await.map(Attempted::Op),
+            Attempt::GetStreamStart { key, batch_size } => guard
+                .get_stream_start(key, batch_size)
+                .await
+                .map(Attempted::GetStreamStart),
+            Attempt::PutStreamStart {
+                key,
+                lifespan,
+                max_idle,
+                version,
+            } => guard
+                .put_stream_start(key, lifespan, max_idle, version)
+                .await
+                .map(Attempted::PutStreamStart),
         }
     }
 
@@ -1311,6 +1385,61 @@ pub(crate) mod tests {
             );
 
         assert_eq!(result, Some(b"from seed".to_vec()));
+
+        seed_task.await.unwrap();
+    }
+
+    /// Opening a stream goes through the same chain as any keyed
+    /// operation: an owner that never answers, such as the internal
+    /// address a server in a container announces, falls back to the
+    /// seed instead of failing the stream.
+    #[tokio::test]
+    async fn put_stream_falls_back_to_the_seed_when_the_owner_does_not_answer() {
+        let owner_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let owner_addr = owner_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (_stream, _) = owner_listener.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let seed_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let seed_addr = seed_listener.local_addr().unwrap();
+        let seed_task = tokio::spawn(async move {
+            let (mut stream, _) = seed_listener.accept().await.unwrap();
+            let (id, opcode) = read_request_opcode(&mut stream).await;
+            assert_eq!(opcode, 0xEF, "expected a PutStreamStart request");
+            let _key = read_array(&mut stream).await.unwrap();
+            let _time_units = stream.read_u8().await.unwrap();
+            let _version = stream.read_i64().await.unwrap();
+            let mut resp = response_header(id, 0xEE, 0x00);
+            resp.extend_from_slice(&5i32.to_be_bytes());
+            stream.write_all(&resp).await.unwrap();
+        });
+
+        let client = client_with_seeds(vec![seed_addr], seed_addr);
+        set_topology(
+            &client,
+            "my-cache",
+            ClusterTopology {
+                topology_id: 9,
+                servers: vec![TopologyServer {
+                    host: owner_addr.ip().to_string(),
+                    port: owner_addr.port(),
+                }],
+                hash_function_version: 3,
+                segment_owners: vec![vec![0]],
+                resolved_addrs: RwLock::new(StdHashMap::new()),
+            },
+        );
+
+        let stream = client
+            .cache("my-cache")
+            .put_stream(b"key", Expiration::Default, Expiration::Default, 1024)
+            .await
+            .expect("put_stream should open on the seed once the owner times out");
+        // Not finished: dropping it poisons the seed connection, which
+        // this test does not reuse.
+        drop(stream);
 
         seed_task.await.unwrap();
     }

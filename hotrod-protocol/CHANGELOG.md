@@ -6,6 +6,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `get_stream` and `put_stream*` retry opening the stream like any
+  keyed operation: the key's owner, then its backups, then the seeds.
+  They used to fail when the owner did not answer, as with a server in
+  a container that announces an address the host cannot reach, or a
+  cluster node that went down. An open stream is still never retried
+  (ADR 0008, addendum).
+
 ## [0.11.0] - 2026-12-12
 
 ### Changed
