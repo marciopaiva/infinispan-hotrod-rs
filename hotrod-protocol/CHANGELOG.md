@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-12
+
 ### Changed
 
 - TLS uses the `aws-lc-rs` crypto provider of `rustls` instead of

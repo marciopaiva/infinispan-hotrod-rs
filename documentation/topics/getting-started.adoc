@@ -55,7 +55,7 @@ Add `{crate}` and Tokio to `Cargo.toml`:
 [source,toml]
 ----
 [dependencies]
-hotrod-protocol = "0.10"
+hotrod-protocol = "0.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ----
 
