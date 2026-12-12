@@ -24,7 +24,7 @@ To page through a large result, stream it:
 include::{rust_examples}/guide_features.rs[tag=query-stream,indent=0]
 ----
 
-`stream` repeats the query with a growing offset, so a page can see changes made between pages.
+The protocol has no server-side cursor for query results, so `stream` repeats the query with a growing offset, `page_size` rows at a time, instead of buffering the whole `QueryResult`. A page can see changes made between pages.
 
 === Delete Statements
 

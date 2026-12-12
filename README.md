@@ -106,9 +106,8 @@ cache
 let value = cache.get(b"key").await?;
 ```
 
-More examples, client listeners, near caching, TLS, transactions,
-typed values and remote query among them, are in
-[`hotrod-protocol/README.md`](hotrod-protocol/README.md).
+The [Rust client guide](https://marciopaiva.github.io/infinispan-hotrod-rs/) covers the rest: TLS, client listeners,
+near caching, typed values, remote query and transactions among them.
 
 ## Feature matrix
 
@@ -200,7 +199,7 @@ client's own code, so the "Validated" column applies to them.
 * `php-ext/`: a PHP extension built with
   [`ext-php-rs`](https://github.com/davidcole1340/ext-php-rs) that bridges
   `hotrod-protocol` into PHP.
-* `documentation/`: the [Rust client guide](documentation/index.adoc)
+* `documentation/`: the source of the [Rust client guide](https://marciopaiva.github.io/infinispan-hotrod-rs/)
   in AsciiDoc, laid out like the guides of the Infinispan Go and .NET
   clients (ADR 0039). `ci/build-docs.sh` builds it into HTML, and each
   release attaches it, with the API reference, as `docs.zip`.
@@ -232,16 +231,17 @@ it.
 
 ## Documentation
 
-* [Rust client guide](documentation/index.adoc): each feature with
-  examples that are compiled in CI.
+* [Rust client guide](https://marciopaiva.github.io/infinispan-hotrod-rs/): each feature with examples that are
+  compiled in CI. The [API reference](https://docs.rs/hotrod-protocol)
+  is on docs.rs.
+* [PHP extension guide](https://marciopaiva.github.io/infinispan-php/):
+  the same for the extension, with the framework packages.
 * [Architecture Decision Records](docs/adr/): the record of what was
   decided and why, one per architectural choice.
 * [Roadmap](docs/roadmap.md): a proposal for ordering the open issues,
   not a commitment.
 * [Changelog](hotrod-protocol/CHANGELOG.md): release notes, per
   version.
-* [`hotrod-protocol/README.md`](hotrod-protocol/README.md): the full
-  usage guide, with more examples than fit here.
 
 ## Why
 
