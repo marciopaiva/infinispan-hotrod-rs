@@ -40,6 +40,8 @@ class Client
     public function multimap(string $name, bool $duplicates = false): Multimap {}
     public function nearCache(string $name, int $size = 1000): NearCache {}
     public function registerProtoSchema(string $name, string $schema): void {}
+    /** @return array<string, string> */
+    public function protoSchemaErrors(): array {}
     /** @return list<array{address: string, cache: string, idle: int, checked_out: int, max: int}> */
     public function poolStatistics(): array {}
 }

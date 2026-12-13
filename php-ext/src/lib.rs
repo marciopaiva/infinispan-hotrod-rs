@@ -142,10 +142,27 @@ impl Client {
 
     /// Registers a Protobuf schema (`.proto` source) under `name`, so
     /// caches can store and query its messages. Registering again
-    /// replaces it.
+    /// replaces it. The server stores a schema it cannot use as well,
+    /// so this succeeds for one with a syntax error: check with
+    /// `protoSchemaErrors` once every file is registered.
     pub fn register_proto_schema(&self, name: String, schema: String) -> PhpResult<()> {
         process::run(&self.settings, async move |client| {
             client.register_proto_schema(&name, &schema).await
+        })
+    }
+
+    /// Every registered schema file the server could not use, from file
+    /// name to reason: a syntax error, a type another file defines, or
+    /// an import that is not registered. Empty when all are fine.
+    pub fn proto_schema_errors(&self) -> PhpResult<ZBox<ZendHashTable>> {
+        let errors = process::run(&self.settings, async |client| {
+            client.proto_schema_errors().await
+        })?;
+        table(|out| {
+            for error in errors {
+                out.insert(error.file.as_str(), error.message)?;
+            }
+            Ok(())
         })
     }
 

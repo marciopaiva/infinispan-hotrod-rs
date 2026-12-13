@@ -9,6 +9,12 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Added
+
+- `Client::protoSchemaErrors` lists each registered schema file the
+  server could not use, with its reason. `registerProtoSchema`
+  succeeds for such a file, since the server stores it anyway.
+
 ## [0.9.0] - 2026-12-13
 
 ### Added
