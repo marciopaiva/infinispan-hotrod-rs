@@ -11,6 +11,13 @@ published as prebuilt binaries in
 
 ### Added
 
+- `Cache::continuousQuery` registers an Ickle query that the server
+  keeps running, and returns an `Infinispan\ContinuousQueryListener`
+  whose `next` reports each entry that starts to match it (`joining`),
+  changes while matching (`updated`) or stops matching (`leaving`),
+  with its key and its Protobuf bytes or projected columns. Named
+  parameters and `existing`, for the entries that already match, are
+  supported (ADR 0046).
 - `Client::protoSchemaErrors` lists each registered schema file the
   server could not use, with its reason. `registerProtoSchema`
   succeeds for such a file, since the server stores it anyway.
