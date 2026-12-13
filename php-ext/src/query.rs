@@ -41,7 +41,7 @@ fn param(value: &Zval) -> Option<QueryValue> {
 }
 
 /// One projected column as a PHP value; bytes become a string.
-fn column(row: &mut ZendHashTable, value: QueryValue) -> ext_php_rs::error::Result<()> {
+pub(crate) fn column(row: &mut ZendHashTable, value: QueryValue) -> ext_php_rs::error::Result<()> {
     match value {
         QueryValue::String(text) => row.push(text),
         QueryValue::Int64(n) => row.push(n),
@@ -62,7 +62,7 @@ fn column(row: &mut ZendHashTable, value: QueryValue) -> ext_php_rs::error::Resu
 /// An entity's own Protobuf bytes, for `google/protobuf` or any other
 /// library to decode (ADR 0044). The server returns the stored value,
 /// a `WrappedMessage`; a value stored another way stays as it is.
-fn entity(stored: Vec<u8>) -> Vec<u8> {
+pub(crate) fn entity(stored: Vec<u8>) -> Vec<u8> {
     match hotrod_protocol::protostream::unwrap(&stored) {
         Ok(hotrod_protocol::protostream::Wrapped::Message { bytes, .. }) => bytes,
         _ => stored,

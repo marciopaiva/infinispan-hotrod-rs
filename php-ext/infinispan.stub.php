@@ -40,6 +40,8 @@ class Client
     public function multimap(string $name, bool $duplicates = false): Multimap {}
     public function nearCache(string $name, int $size = 1000): NearCache {}
     public function registerProtoSchema(string $name, string $schema): void {}
+    /** @return array<string, string> */
+    public function protoSchemaErrors(): array {}
     /** @return list<array{address: string, cache: string, idle: int, checked_out: int, max: int}> */
     public function poolStatistics(): array {}
 }
@@ -154,6 +156,13 @@ class Listener
     public function close(): void {}
 }
 
+final class ContinuousQueryListener
+{
+    /** @return ?array{type: 'joining'|'updated'|'leaving'|'unknown', key: string, value: ?string, columns: ?list<scalar|null>, retried: bool} */
+    public function next(float $timeout = 1.0): ?array {}
+    public function close(): void {}
+}
+
 class CounterListener
 {
     /** @return ?array{old_value: int, new_value: int, old_state: string, new_state: string} */
@@ -193,6 +202,8 @@ class Cache
     public function iterate(int $batch = 100): CacheIterator {}
     /** @param list<'created'|'modified'|'removed'|'expired'>|null $events */
     public function listen(?array $events = null, bool $existing = false): Listener {}
+    /** @param array<string, scalar|null>|null $params */
+    public function continuousQuery(string $ickle, ?array $params = null, bool $existing = false): ContinuousQueryListener {}
     /** @param callable(Transaction): mixed $body */
     public function transaction(callable $body): bool {}
     /**

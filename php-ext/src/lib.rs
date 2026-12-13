@@ -37,7 +37,7 @@ use crate::errors::{
     CounterOutOfBoundsException, InfinispanException, ServerException, TimeoutException,
 };
 use crate::iteration::CacheIterator;
-use crate::listeners::{CounterListener, Listener};
+use crate::listeners::{ContinuousQueryListener, CounterListener, Listener};
 use crate::multimap::Multimap;
 use crate::near_cache::NearCache;
 use crate::protostream::ProtoStream;
@@ -142,10 +142,27 @@ impl Client {
 
     /// Registers a Protobuf schema (`.proto` source) under `name`, so
     /// caches can store and query its messages. Registering again
-    /// replaces it.
+    /// replaces it. The server stores a schema it cannot use as well,
+    /// so this succeeds for one with a syntax error: check with
+    /// `protoSchemaErrors` once every file is registered.
     pub fn register_proto_schema(&self, name: String, schema: String) -> PhpResult<()> {
         process::run(&self.settings, async move |client| {
             client.register_proto_schema(&name, &schema).await
+        })
+    }
+
+    /// Every registered schema file the server could not use, from file
+    /// name to reason: a syntax error, a type another file defines, or
+    /// an import that is not registered. Empty when all are fine.
+    pub fn proto_schema_errors(&self) -> PhpResult<ZBox<ZendHashTable>> {
+        let errors = process::run(&self.settings, async |client| {
+            client.proto_schema_errors().await
+        })?;
+        table(|out| {
+            for error in errors {
+                out.insert(error.file.as_str(), error.message)?;
+            }
+            Ok(())
         })
     }
 
@@ -570,6 +587,33 @@ impl Cache {
         })
     }
 
+    /// Registers an Ickle query that the server keeps running, with
+    /// `params` from name to scalar for its `:name` placeholders, and
+    /// returns a listener for each entry that starts to match it, changes
+    /// while matching, or stops matching. `existing` also reports every
+    /// entry that already matches, first. Read the changes with
+    /// `ContinuousQueryListener::next`. Meant for long-running workers.
+    #[php(defaults(existing = false))]
+    pub fn continuous_query(
+        &self,
+        ickle: String,
+        params: Option<&ZendHashTable>,
+        existing: bool,
+    ) -> PhpResult<ContinuousQueryListener> {
+        let params = params.map(query::params).transpose()?.unwrap_or_default();
+        let feed = self.run(async move |cache| {
+            let mut query = cache.continuous_query(ickle);
+            for (name, value) in params {
+                query = query.param(name, value);
+            }
+            query.include_current_state(existing).listen().await
+        })?;
+        Ok(ContinuousQueryListener {
+            opened_in: process::Owner::here(),
+            feed: Some(feed),
+        })
+    }
+
     /// Runs `body` with an `Infinispan\Transaction` and commits its
     /// writes when it returns. Returns false when the server rolled the
     /// transaction back because a value it read changed meanwhile, and
@@ -775,6 +819,7 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
         .class::<Transaction>()
         .class::<CacheIterator>()
         .class::<Listener>()
+        .class::<ContinuousQueryListener>()
         .class::<CounterListener>()
         .class::<NearCache>()
         .class::<ProtoStream>()

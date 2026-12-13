@@ -8,8 +8,9 @@ use ext_php_rs::boxed::ZBox;
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::ZendHashTable;
 use hotrod_protocol::{
-    CacheEvent, CacheEventInterests, CacheListener, CounterEvent, CounterListener as Feed,
-    CounterState,
+    CacheEvent, CacheEventInterests, CacheListener, ContinuousQueryEvent, ContinuousQueryEventKind,
+    ContinuousQueryListener as QueryFeed, CounterEvent, CounterListener as Feed, CounterState,
+    Error, QueryRow,
 };
 
 use crate::errors::{invalid, ConnectionException};
@@ -152,6 +153,108 @@ impl Listener {
     }
 
     /// Unregisters the listener on the server and closes its connection.
+    pub fn close(&mut self) -> PhpResult<()> {
+        match self.feed.take() {
+            Some(feed) => process::block_on(self.opened_in, feed.close()),
+            None => Ok(()),
+        }
+    }
+}
+
+/// From `Cache::continuousQuery()` (ADR 0046). Holds a connection of its
+/// own until `close` or until the object is freed, as `Listener` does.
+#[php_class]
+#[php(name = "Infinispan\\ContinuousQueryListener")]
+#[php(flags = ext_php_rs::flags::ClassFlags::Final)]
+pub struct ContinuousQueryListener {
+    pub(crate) opened_in: process::Owner,
+    pub(crate) feed: Option<QueryFeed>,
+}
+
+impl Drop for ContinuousQueryListener {
+    fn drop(&mut self) {
+        if let Some(feed) = self.feed.take() {
+            process::release(self.opened_in, feed);
+        }
+    }
+}
+
+fn query_event(event: ContinuousQueryEvent) -> PhpResult<ZBox<ZendHashTable>> {
+    let kind = match event.kind {
+        ContinuousQueryEventKind::Joining => "joining",
+        ContinuousQueryEventKind::Updated => "updated",
+        ContinuousQueryEventKind::Leaving => "leaving",
+        // Non-exhaustive: a result type a later server adds.
+        _ => "unknown",
+    };
+    let (value, columns) = match event.row {
+        Some(QueryRow::Entity(stored)) => (Some(Binary::from(crate::query::entity(stored))), None),
+        Some(QueryRow::Columns(values)) => {
+            let mut list = ZendHashTable::new();
+            for value in values {
+                crate::query::column(&mut list, value)?;
+            }
+            (None, Some(list))
+        }
+        None => (None, None),
+    };
+    table(|row| {
+        row.insert("type", kind)?;
+        row.insert("key", Binary::from(event.key))?;
+        row.insert("value", value)?;
+        row.insert("columns", columns)?;
+        row.insert("retried", event.is_retried)?;
+        Ok(())
+    })
+}
+
+#[php_impl]
+impl ContinuousQueryListener {
+    /// Waits up to `timeout` seconds for the next change to the query's
+    /// results and returns it as `type` (`joining`, `updated` or
+    /// `leaving`), `key` (the stored key), `value` (the entity's Protobuf
+    /// bytes, or null for a projection), `columns` (the projected values,
+    /// or null) and `retried`, or null when none came. Throws
+    /// `ConnectionException` once the listener has ended; listen again
+    /// then. An event that cannot be read throws for that event alone.
+    #[php(defaults(timeout = 1.0))]
+    pub fn next(&mut self, timeout: f64) -> PhpResult<Option<ZBox<ZendHashTable>>> {
+        let wait = wait(timeout)?;
+        let feed = self
+            .feed
+            .as_mut()
+            .ok_or_else(|| closed("the listener is closed"))?;
+        let step = process::block_on(self.opened_in, async move {
+            match feed.next_timeout(wait).await {
+                None => Ok(Step::Closed),
+                Some(Ok(None)) => Ok(Step::Timeout),
+                Some(Ok(Some(event))) => Ok(Step::Event(Ok(event))),
+                // Read in full and undecodable: this event fails, and the
+                // listener goes on.
+                Some(Err(err @ Error::MalformedEvent(_))) => Ok(Step::Event(Err(err))),
+                Some(Err(err)) => Err(err),
+            }
+        });
+        match step {
+            Ok(Step::Event(Ok(event))) => query_event(event).map(Some),
+            Ok(Step::Event(Err(err))) => Err(crate::errors::to_php(err)),
+            Ok(Step::Timeout) => Ok(None),
+            Ok(Step::Closed) => {
+                self.feed = None;
+                Err(closed("the server closed the listener's connection"))
+            }
+            Err(err) => {
+                // As in `Listener::next`: the listener has ended, unless the
+                // feed is the parent's after a fork.
+                if self.opened_in.is_here() {
+                    self.feed = None;
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Unregisters the query on the server and closes its connection.
     pub fn close(&mut self) -> PhpResult<()> {
         match self.feed.take() {
             Some(feed) => process::block_on(self.opened_in, feed.close()),
