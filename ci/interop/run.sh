@@ -18,7 +18,21 @@ java_harness() {
 }
 
 echo "== Build the Java harness"
-mvn -q -B -f ci/interop/java/pom.xml compile
+# Compiles the harness and fetches every plugin the steps below run, so
+# they need no network. Maven Central has failed to serve a plugin on a
+# CI runner more than once; a few attempts ride that out, and -ntp
+# rather than -q keeps the cause in the log if all of them fail.
+for attempt in 1 2 3; do
+  if mvn -B -ntp -f ci/interop/java/pom.xml compile dependency:resolve-plugins; then
+    break
+  fi
+  if [ "$attempt" = 3 ]; then
+    echo "the Java harness did not build after $attempt attempts" >&2
+    exit 1
+  fi
+  echo "the Java harness did not build; retrying in 10 seconds" >&2
+  sleep 10
+done
 echo "== Java writes"
 java_harness write
 echo "== Rust reads what Java wrote"
