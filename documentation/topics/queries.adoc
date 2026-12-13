@@ -20,6 +20,8 @@ Decode it with the marshaller that wrote it, or query through a typed cache, whi
 include::{rust_examples}/guide_protostream.rs[tag=query,indent=0]
 ----
 
+To store the entities so that other clients query them too, see <<protostream>>.
+
 A projection returns `QueryRow::Columns` with scalar values.
 
 === Streaming Results

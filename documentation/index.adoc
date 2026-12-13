@@ -31,6 +31,8 @@ include::topics/cache-operations.adoc[]
 
 include::topics/typed-caches.adoc[]
 
+include::topics/protostream.adoc[]
+
 include::topics/near-caching.adoc[]
 
 include::topics/event-listeners.adoc[]

@@ -2,8 +2,9 @@
 //! the Rust client guide (`documentation/`). Run it against the server
 //! the guide starts: `cargo run --example guide_protostream`.
 
+use hotrod_protocol::protostream::{unwrap, wrap_scalar, Wrapped};
 use hotrod_protocol::{
-    CacheConfig, Expiration, HotRodClient, ProtoStreamMarshaller, QueryRow, QueryValue,
+    CacheConfig, Error, Expiration, HotRodClient, ProtoStreamMarshaller, QueryRow, QueryValue,
     TypedQueryRow,
 };
 
@@ -18,8 +19,17 @@ struct Book {
 hotrod_protocol::proto_message!(Book, "library.Book");
 // end::message[]
 
+// tag::type-id[]
+#[derive(Clone, PartialEq, prost::Message)]
+struct Shelf {
+    #[prost(string, optional, tag = "1")]
+    label: Option<String>,
+}
+hotrod_protocol::proto_message!(Shelf, "library.Shelf", id = 100042);
+// end::type-id[]
+
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> hotrod_protocol::Result<()> {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = HotRodClient::builder()
         .server("127.0.0.1:11222")
         .scram("admin", "password")
@@ -30,7 +40,10 @@ async fn main() -> hotrod_protocol::Result<()> {
     client
         .register_proto_schema(
             "library.proto",
-            "package library;\nmessage Book {\n  optional string title = 1;\n  optional int32 year = 2;\n}\n",
+            "package library;\n\
+             message Book {\n  optional string title = 1;\n  optional int32 year = 2;\n}\n\
+             /** @TypeId(100042) */\n\
+             message Shelf {\n  optional string label = 1;\n}\n",
         )
         .await?;
     client
@@ -88,6 +101,44 @@ async fn main() -> hotrod_protocol::Result<()> {
         titles.rows,
         vec![QueryRow::Columns(vec![QueryValue::String("Dune".into())])]
     );
+
+    let shelves = client.cache("books").typed(
+        ProtoStreamMarshaller::<i32>::new(),
+        ProtoStreamMarshaller::<Shelf>::new(),
+    );
+    let shelf = Shelf {
+        label: Some("science fiction".into()),
+    };
+    shelves
+        .put(&7, &shelf, Expiration::Default, Expiration::Default)
+        .await?;
+    assert_eq!(shelves.get(&7).await?, Some(shelf));
+
+    // tag::strict[]
+    let as_shelf = client.cache("books").typed(
+        ProtoStreamMarshaller::<String>::new(),
+        ProtoStreamMarshaller::<Shelf>::new(),
+    );
+    match as_shelf.get(&"isbn-0441013597".to_string()).await {
+        Err(Error::Marshalling { source, .. }) => println!("not a shelf: {source}"),
+        other => println!("{other:?}"),
+    }
+    // end::strict[]
+
+    // tag::bytes[]
+    let cache = client.cache("books");
+    let key = wrap_scalar(&QueryValue::String("isbn-0441013597".into()));
+    if let Some(value) = cache.get(&key).await? {
+        if let Wrapped::Message {
+            message_type,
+            bytes,
+        } = unwrap(&value)?
+        {
+            println!("{message_type}: {} bytes", bytes.len());
+        }
+    }
+    // end::bytes[]
+
     client.administration().remove_cache("books").await?;
     Ok(())
 }
