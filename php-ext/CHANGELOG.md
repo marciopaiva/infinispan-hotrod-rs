@@ -9,6 +9,23 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Added
+
+- `Infinispan\ProtoStream`, static helpers that wrap keys and values
+  the way the Java client and the other clients store them, so a PHP
+  application shares a cache with them: `wrapString`, `wrapInt32` (a
+  Java `Integer`), `wrapInt64` (a `Long`), `wrapBool`, `wrapDouble`,
+  `wrapBytes`, `wrapMessage`, `wrapMessageWithId` and `unwrap`.
+  Messages are encoded with any Protobuf library, such as
+  `google/protobuf`; the extension depends on none (ADR 0044).
+
+### Changed
+
+- A query with no projection returns in `rows` each entity's own
+  Protobuf bytes, ready for `mergeFromString`, as the guide described.
+  Each row used to be a list with one string holding the whole stored
+  value (hotrod-protocol 0.13.0).
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

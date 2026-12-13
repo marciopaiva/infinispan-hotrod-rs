@@ -210,6 +210,33 @@ class Cache
     public function execute(string $task, ?array $params = null): string {}
 }
 
+/**
+ * The format the Java client and the other clients store keys and values
+ * in. Wrap keys and values with it to share a cache with them; encode
+ * messages with any Protobuf library, such as google/protobuf.
+ */
+final class ProtoStream
+{
+    public static function wrapString(string $value): string {}
+    /** Java `Integer`. @throws \ValueError outside the 32-bit range. */
+    public static function wrapInt32(int $value): string {}
+    /** Java `Long`. */
+    public static function wrapInt64(int $value): string {}
+    public static function wrapBool(bool $value): string {}
+    public static function wrapDouble(float $value): string {}
+    /** Java `byte[]`. */
+    public static function wrapBytes(string $value): string {}
+    /** @param string $type_name the full Protobuf name, `package.Message` */
+    public static function wrapMessage(string $type_name, string $message): string {}
+    public static function wrapMessageWithId(int $type_id, string $message): string {}
+    /**
+     * A uint64 above PHP_INT_MAX comes back as a numeric string.
+     * @return array{type: 'string'|'int32'|'int64'|'uint32'|'uint64'|'bool'|'double'|'float'|'bytes'|'null', value: scalar|null}|array{type: 'message', type_name: ?string, type_id: ?int, message: string}
+     * @throws \ValueError for bytes that are not a WrappedMessage
+     */
+    public static function unwrap(string $wrapped): array {}
+}
+
 }
 
 namespace {
