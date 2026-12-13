@@ -1,0 +1,16 @@
+{
+    "name": "infinispan/hotrod-interop-php",
+    "description": "The PHP side of the ProtoStream interop tests (ADR 0044). Not published.",
+    "type": "project",
+    "license": "MIT OR Apache-2.0",
+    "require": {
+        "php": ">=8.1",
+        "google/protobuf": "~5.37.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Interop\\": "generated/Interop/",
+            "GPBMetadata\\": "generated/GPBMetadata/"
+        }
+    }
+}

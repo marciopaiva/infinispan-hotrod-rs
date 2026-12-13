@@ -15,15 +15,18 @@ import org.infinispan.protostream.ProtobufUtil;
 import org.infinispan.protostream.SerializationContext;
 
 /**
- * The Java side of the interop tests in docs/adr/0043-protostream-interop.md.
+ * The Java side of the interop tests in docs/adr/0043-protostream-interop.md
+ * and docs/adr/0044-php-protostream.md.
  *
  * <pre>
  * vectors          print the bytes ProtoStream writes for each test value
- * write HOST:PORT  write the entries the Rust side reads (JAVA_ENTRIES)
- * read HOST:PORT   read and query the entries the Rust side wrote (RUST_ENTRIES)
+ * write HOST:PORT        write the entries the other clients read (JAVA_ENTRIES)
+ * read HOST:PORT [php]   read and query the entries the Rust side (or the PHP
+ *                        extension) wrote (RUST_ENTRIES, PHP_ENTRIES)
  * </pre>
  *
- * The keys and values must match interop_* in hotrod-protocol/tests/live_server.rs.
+ * The keys and values must match interop_* in hotrod-protocol/tests/live_server.rs
+ * and ci/interop/php/interop.php.
  */
 public final class Main {
    static final String CACHE = "interop";
@@ -32,6 +35,7 @@ public final class Main {
 
    static final Map<Object, Object> JAVA_ENTRIES = new LinkedHashMap<>();
    static final Map<Object, Object> RUST_ENTRIES = new LinkedHashMap<>();
+   static final Map<Object, Object> PHP_ENTRIES = new LinkedHashMap<>();
 
    static {
       JAVA_ENTRIES.put("java-product", new Product("from-java", 11));
@@ -43,15 +47,20 @@ public final class Main {
       RUST_ENTRIES.put(43, new Product("rust-int-key", 22));
       RUST_ENTRIES.put(4_300_000_000L, new Product("rust-long-key", 23));
       RUST_ENTRIES.put("rust-tagged", new Tagged("rust-type-id"));
+
+      PHP_ENTRIES.put("php-product", new Product("from-php", 31));
+      PHP_ENTRIES.put(44, new Product("php-int-key", 32));
+      PHP_ENTRIES.put(4_400_000_000L, new Product("php-long-key", 33));
+      PHP_ENTRIES.put("php-tagged", new Tagged("php-type-id"));
    }
 
    public static void main(String[] args) throws Exception {
       switch (args.length == 0 ? "" : args[0]) {
          case "vectors" -> vectors();
          case "write" -> write(args[1]);
-         case "read" -> read(args[1]);
+         case "read" -> read(args[1], args.length > 2 ? args[2] : "rust");
          default -> {
-            System.err.println("usage: vectors | write HOST:PORT | read HOST:PORT");
+            System.err.println("usage: vectors | write HOST:PORT | read HOST:PORT [rust|php]");
             System.exit(2);
          }
       }
@@ -127,18 +136,19 @@ public final class Main {
       }
    }
 
-   static void read(String server) {
+   static void read(String server, String writer) {
+      Map<Object, Object> entries = writer.equals("php") ? PHP_ENTRIES : RUST_ENTRIES;
       int failures = 0;
       try (RemoteCacheManager manager = connect(server)) {
          RemoteCache<Object, Object> cache = cache(manager);
-         for (Map.Entry<Object, Object> e : RUST_ENTRIES.entrySet()) {
+         for (Map.Entry<Object, Object> e : entries.entrySet()) {
             Object actual = cache.get(e.getKey());
             boolean ok = Objects.equals(actual, e.getValue());
             System.out.println((ok ? "ok   " : "FAIL ") + "get " + describe(e.getKey()) + " = " + actual);
             failures += ok ? 0 : 1;
          }
-         List<Product> found = cache.<Product>query("FROM interop.Product WHERE name LIKE 'rust-%' OR name = 'from-rust' ORDER BY price").list();
-         List<Object> expected = RUST_ENTRIES.values().stream().filter(v -> v instanceof Product).toList();
+         List<Product> found = cache.<Product>query("FROM interop.Product WHERE name LIKE '" + writer + "-%' OR name = 'from-" + writer + "' ORDER BY price").list();
+         List<Object> expected = entries.values().stream().filter(v -> v instanceof Product).toList();
          boolean ok = found.equals(expected);
          System.out.println((ok ? "ok   " : "FAIL ") + "query = " + found);
          failures += ok ? 0 : 1;

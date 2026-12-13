@@ -1,0 +1,19 @@
+// The messages of ci/interop/java (InteropSchema), for protoc to
+// generate the PHP classes in ../generated:
+//
+//   protoc --php_out=ci/interop/php/generated -I ci/interop/php/proto interop.proto
+//
+// Regenerate with the protoc release that matches the google/protobuf
+// version in ../composer.json.
+syntax = "proto2";
+package interop;
+
+/** @TypeId(100001) */
+message Tagged {
+  optional string label = 1;
+}
+
+message Product {
+  optional string name = 1;
+  optional int32 price = 2 [default = 0];
+}
