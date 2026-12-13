@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-13
+
 ### Added
 
 - `ProtoStreamMarshaller` stores keys and values the way the Java, Go,
