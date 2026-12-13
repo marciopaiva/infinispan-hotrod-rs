@@ -50,10 +50,11 @@ use std::net::SocketAddr;
 use std::sync::Mutex;
 
 use hotrod_protocol::{
-    AdminFlag, CacheConfig, CacheEvent, ClientBuilder, ClientIntelligence, CounterConfiguration,
-    CounterType, Error, Expiration, Flags, HotRodClient, HotRodConnection, ListenOptions,
-    NearCacheOptions, ProtoStreamMarshaller, QueryRow, QueryValue, RemoteCache, Storage, TlsConfig,
-    TypedQueryRow, Utf8Marshaller, VersionedResult,
+    AdminFlag, CacheConfig, CacheEvent, ClientBuilder, ClientIntelligence,
+    ContinuousQueryEventKind, CounterConfiguration, CounterType, Error, Expiration, Flags,
+    HotRodClient, HotRodConnection, ListenOptions, NearCacheOptions, ProtoStreamMarshaller,
+    QueryRow, QueryValue, RemoteCache, Storage, TlsConfig, TypedContinuousQueryEvent,
+    TypedContinuousQueryListener, TypedQueryRow, Utf8Marshaller, VersionedResult,
 };
 
 /// Larger than any single chunk below, so a roundtrip exercises more
@@ -3326,6 +3327,229 @@ async fn cluster_protostream_entries_are_routed_and_queried_across_nodes() {
     assert_eq!(result.rows.len(), 100);
     assert_eq!(result.hit_count, 100);
 
+    client
+        .administration()
+        .remove_cache(name)
+        .await
+        .expect("remove cache");
+}
+
+/// The next continuous query event, failing the test if none arrives.
+async fn next_cq_event(
+    events: &mut TypedContinuousQueryListener<
+        ProtoStreamMarshaller<String>,
+        ProtoStreamMarshaller<InteropProduct>,
+    >,
+) -> TypedContinuousQueryEvent<String, InteropProduct> {
+    events
+        .next_timeout(std::time::Duration::from_secs(10))
+        .await
+        .expect("the listener is open")
+        .expect("a continuous query event")
+        .expect("an event within 10 seconds")
+}
+
+async fn protostream_cache(client: &HotRodClient, name: &str) {
+    let _ = client.administration().remove_cache(name).await;
+    client
+        .administration()
+        .create_cache(
+            name,
+            CacheConfig::Definition(PROTOSTREAM_CACHE_CONFIG.into()),
+        )
+        .await
+        .expect("create a protostream cache");
+}
+
+/// ADR 0045: an entry that starts to match sends `Joining`, a change that
+/// keeps it matching `Updated`, and a change or a remove that stops the
+/// match `Leaving`, with the last value. A write that never matches sends
+/// nothing: the first event is the first matching write.
+#[tokio::test]
+#[ignore]
+async fn continuous_query_reports_joining_updated_and_leaving() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let client = protostream_client(&[addr], ClientIntelligence::Basic).await;
+    let name = "continuous-query-test";
+    protostream_cache(&client, name).await;
+    let cache = client.cache(name).typed(strings(), products());
+    let mut events = cache
+        .continuous_query("FROM interop.Product WHERE price > :min")
+        .param("min", QueryValue::Int32(10))
+        .listen()
+        .await
+        .expect("register the continuous query");
+
+    let put = |key: &str, name: &str, price: i32| {
+        let cache = cache.clone();
+        let (key, value) = (key.to_string(), interop_product(name, price));
+        async move {
+            cache
+                .put(&key, &value, Expiration::Default, Expiration::Default)
+                .await
+                .expect("put");
+        }
+    };
+    put("cheap", "never matches", 5).await;
+    put("b", "dear", 20).await;
+    put("b", "dearer", 30).await;
+    put("b", "cheap now", 1).await;
+    put("c", "removed", 99).await;
+    cache.remove(&"c".to_string()).await.expect("remove");
+
+    let expected = [
+        (ContinuousQueryEventKind::Joining, "b", "dear", 20),
+        (ContinuousQueryEventKind::Updated, "b", "dearer", 30),
+        (ContinuousQueryEventKind::Leaving, "b", "dearer", 30),
+        (ContinuousQueryEventKind::Joining, "c", "removed", 99),
+        (ContinuousQueryEventKind::Leaving, "c", "removed", 99),
+    ];
+    for (kind, key, name, price) in expected {
+        let event = next_cq_event(&mut events).await;
+        assert_eq!((event.kind, event.key.as_str()), (kind, key));
+        assert_eq!(
+            event.row,
+            Some(TypedQueryRow::Entity(interop_product(name, price)))
+        );
+    }
+    assert!(
+        events
+            .next_timeout(std::time::Duration::from_millis(500))
+            .await
+            .expect("the listener is open")
+            .expect("no error")
+            .is_none(),
+        "no event beyond the expected ones"
+    );
+
+    events.close().await.expect("close");
+    client
+        .administration()
+        .remove_cache(name)
+        .await
+        .expect("remove cache");
+}
+
+/// ADR 0045: with `include_current_state`, entries that already match
+/// arrive first as `Joining`; a projection sends its columns in place of
+/// the value. Checked through the untyped API, which the typed one wraps.
+#[tokio::test]
+#[ignore]
+async fn continuous_query_sends_the_current_state_and_projections() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let client = protostream_client(&[addr], ClientIntelligence::Basic).await;
+    let name = "continuous-query-state-test";
+    protostream_cache(&client, name).await;
+    let cache = client.cache(name).typed(strings(), products());
+    cache
+        .put(
+            &"before".to_string(),
+            &interop_product("old", 50),
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await
+        .expect("put");
+
+    let mut events = client
+        .cache(name)
+        .continuous_query("SELECT name, price FROM interop.Product WHERE price > 10")
+        .include_current_state(true)
+        .listen()
+        .await
+        .expect("register the continuous query");
+    cache
+        .put(
+            &"after".to_string(),
+            &interop_product("new", 60),
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await
+        .expect("put");
+
+    for (key, name, price) in [("before", "old", 50), ("after", "new", 60)] {
+        let event = events
+            .next_timeout(std::time::Duration::from_secs(10))
+            .await
+            .expect("the listener is open")
+            .expect("a continuous query event")
+            .expect("an event within 10 seconds");
+        assert_eq!(event.kind, ContinuousQueryEventKind::Joining);
+        assert_eq!(
+            hotrod_protocol::Marshaller::unmarshall(&strings(), &event.key)
+                .expect("a wrapped string key"),
+            key
+        );
+        assert_eq!(
+            event.row,
+            Some(QueryRow::Columns(vec![
+                QueryValue::String(name.into()),
+                QueryValue::Int32(price),
+            ]))
+        );
+    }
+
+    events.close().await.expect("close");
+    client
+        .administration()
+        .remove_cache(name)
+        .await
+        .expect("remove cache");
+}
+
+/// ADR 0045: one continuous query sees writes routed to every node of a
+/// distributed cache.
+#[tokio::test]
+#[ignore]
+async fn cluster_continuous_query_sees_writes_on_every_node() {
+    let _guard = lock_live_server();
+    let seeds = cluster_seed_addrs();
+    let client = protostream_client(&seeds, ClientIntelligence::HashDistributionAware).await;
+    let name = "continuous-query-cluster";
+    protostream_cache(&client, name).await;
+    let cache = client.cache(name).typed(strings(), products());
+    let mut events = cache
+        .continuous_query("FROM interop.Product WHERE price >= 0")
+        .listen()
+        .await
+        .expect("register the continuous query");
+
+    let keys: Vec<String> = (0..30).map(|i| format!("k{i}")).collect();
+    for (i, key) in keys.iter().enumerate() {
+        cache
+            .put(
+                key,
+                &interop_product(key, i as i32),
+                Expiration::Default,
+                Expiration::Default,
+            )
+            .await
+            .expect("put");
+    }
+
+    let mut seen = std::collections::BTreeSet::new();
+    while seen.len() < keys.len() {
+        let event = next_cq_event(&mut events).await;
+        assert_eq!(event.kind, ContinuousQueryEventKind::Joining);
+        assert_eq!(
+            event.row,
+            Some(TypedQueryRow::Entity(interop_product(
+                &event.key,
+                event.key[1..].parse().expect("a numbered key")
+            )))
+        );
+        seen.insert(event.key);
+    }
+    assert_eq!(seen, keys.into_iter().collect());
+
+    events.close().await.expect("close");
     client
         .administration()
         .remove_cache(name)

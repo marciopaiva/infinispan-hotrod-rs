@@ -6,6 +6,18 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Continuous query: `RemoteCache::continuous_query` and
+  `TypedCache::continuous_query` register an Ickle query that the
+  server keeps running, and the listener they return reports each entry
+  that starts to match it, changes while matching, or stops matching, as
+  a `ContinuousQueryEvent` or `TypedContinuousQueryEvent` (ADR 0045).
+  Named parameters, `include_current_state` and projections are
+  supported. It is a client listener with the server's continuous query
+  filter, the same one the Java client uses, so nothing changes on the
+  wire.
+
 ### Fixed
 
 - A varint cut short by the end of the input is reported as

@@ -33,6 +33,7 @@ cargo +nightly fuzz run topology_update
 cargo +nightly fuzz run response_header
 cargo +nightly fuzz run sasl_challenge
 cargo +nightly fuzz run protostream
+cargo +nightly fuzz run continuous_query
 ```
 
 Each runs until stopped (`Ctrl-C`) or until it finds a crash. Bound a
@@ -77,6 +78,9 @@ from scratch.
   values other clients wrote (`docs/adr/0043-protostream-interop.md`).
   Beyond not panicking, a value it reads must survive being wrapped
   again and read back unchanged.
+* **`continuous_query`**: the decoder for each continuous query event's
+  payload, the `ContinuousQueryResult` the server sends
+  (`docs/adr/0045-continuous-query.md`).
 
 ## Why a `fuzzing` feature on the main crate
 
