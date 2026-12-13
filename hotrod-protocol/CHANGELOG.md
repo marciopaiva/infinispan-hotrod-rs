@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-13
+
 ### Added
 
 - Continuous query: `RemoteCache::continuous_query` and
