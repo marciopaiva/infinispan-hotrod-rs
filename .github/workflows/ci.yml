@@ -240,9 +240,10 @@ jobs:
 
   interop-test:
     needs: test
-    runs-on: ubuntu-latest
-    # The Java client and this crate read, write and query each other's
-    # ProtoStream entries (ADR 0043), on the oldest and newest servers.
+    runs-on: ubuntu-24.04
+    # The Java client, this crate and the PHP extension read, write and
+    # query each other's ProtoStream entries (ADR 0043 and 0044), on the
+    # oldest and newest servers.
     strategy:
       fail-fast: false
       matrix:
@@ -262,6 +263,17 @@ jobs:
           cache: maven
           cache-dependency-path: ci/interop/java/pom.xml
 
+      # The runner's own PHP, with the headers and clang that
+      # ext-php-rs builds against; composer comes with the image.
+      - name: Install the PHP headers and clang
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq php8.3-cli php8.3-dev clang libclang-dev
+          php -v
+
+      - name: Build the extension
+        run: cargo build -p infinispan --release
+
       - name: Start Infinispan
         run: ci/infinispan/setup.sh
         env:
@@ -270,6 +282,7 @@ jobs:
       - name: Java and Rust round trip
         run: ci/interop/run.sh
         env:
+          PHP_EXTENSION: ${{ github.workspace }}/target/release/libinfinispan.so
           INFINISPAN_ADDR: 127.0.0.1:11222
           INFINISPAN_USER: testuser
           INFINISPAN_PASS: testpass

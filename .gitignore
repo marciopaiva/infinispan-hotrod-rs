@@ -23,3 +23,5 @@ php-ext/tests/phpt/*.log
 php-ext/tests/phpt/*.out
 php-ext/tests/phpt/*.php
 php-ext/tests/phpt/*.sh
+ci/interop/php/vendor/
+ci/interop/php/composer.lock

@@ -4,14 +4,17 @@
 # writes, Java reads and queries what this crate wrote. Each step fails
 # the run on any mismatch.
 #
+# Then, when PHP_EXTENSION names a built extension (libinfinispan.so),
+# the same with the PHP extension and google/protobuf (ADR 0044).
+#
 # Expects a server from ci/infinispan/setup.sh on INFINISPAN_ADDR, and
-# Java 17 and Maven on PATH.
+# Java 17 and Maven on PATH; for PHP, php and composer too.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 addr="${INFINISPAN_ADDR:-127.0.0.1:11222}"
 java_harness() {
-  mvn -q -B -f ci/interop/java/pom.xml exec:java -Dexec.args="$1 $addr"
+  mvn -q -B -f ci/interop/java/pom.xml exec:java -Dexec.args="$1 $addr ${2:-}"
 }
 
 echo "== Build the Java harness"
@@ -24,3 +27,17 @@ echo "== Rust writes"
 cargo test --test live_server -- --ignored --exact interop_writes_what_the_java_client_reads
 echo "== Java reads what Rust wrote"
 java_harness read
+
+if [ -n "${PHP_EXTENSION:-}" ]; then
+  php_harness() {
+    php -d extension="$PHP_EXTENSION" ci/interop/php/interop.php "$1"
+  }
+  echo "== Install google/protobuf"
+  composer install -q --no-interaction -d ci/interop/php
+  echo "== PHP reads what Java wrote"
+  php_harness read
+  echo "== PHP writes"
+  php_harness write
+  echo "== Java reads what PHP wrote"
+  java_harness read php
+fi

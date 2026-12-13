@@ -79,8 +79,8 @@ Option 1, with the query rows decoded by the extension.
        public static function wrapBool(bool $value): string {}
        public static function wrapDouble(float $value): string {}
        public static function wrapBytes(string $value): string {}  // Java byte[]
-       public static function wrapMessage(string $typeName, string $message): string {}
-       public static function wrapMessageWithId(int $typeId, string $message): string {}
+       public static function wrapMessage(string $type_name, string $message): string {}
+       public static function wrapMessageWithId(int $type_id, string $message): string {}
        public static function unwrap(string $wrapped): array {}
    }
    ```
@@ -90,8 +90,8 @@ Option 1, with the query rows decoded by the extension.
    `['type' => 'string', 'value' => ...]` for a scalar, with `type` one
    of `string`, `int32`, `int64`, `uint32`, `uint64`, `bool`, `double`,
    `float`, `bytes` or `null`, and
-   `['type' => 'message', 'typeName' => ..., 'typeId' => ..., 'message' => ...]`
-   for a message, with one of `typeName` and `typeId` null. Bytes that
+   `['type' => 'message', 'type_name' => ..., 'type_id' => ..., 'message' => ...]`
+   for a message, with one of `type_name` and `type_id` null. Bytes that
    are not a `WrappedMessage` throw `ValueError` with the reason; it
    never guesses.
 2. **Query rows are the entity's own Protobuf bytes**, as the guide

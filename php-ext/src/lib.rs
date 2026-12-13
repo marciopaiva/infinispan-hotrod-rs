@@ -16,6 +16,7 @@ mod listeners;
 mod multimap;
 mod near_cache;
 mod process;
+mod protostream;
 mod query;
 mod settings;
 mod streams;
@@ -39,6 +40,7 @@ use crate::iteration::CacheIterator;
 use crate::listeners::{CounterListener, Listener};
 use crate::multimap::Multimap;
 use crate::near_cache::NearCache;
+use crate::protostream::ProtoStream;
 use crate::settings::Settings;
 use crate::transaction::Transaction;
 
@@ -775,5 +777,6 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
         .class::<Listener>()
         .class::<CounterListener>()
         .class::<NearCache>()
+        .class::<ProtoStream>()
         .function(wrap_function!(infinispan_process_info))
 }
