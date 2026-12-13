@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
 ### Added
 
 - `Infinispan\ProtoStream`, static helpers that wrap keys and values
