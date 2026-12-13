@@ -1068,6 +1068,11 @@ mod tests {
         async fn the_feed_dying_stops_the_local_cache_from_being_used() {
             let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = tcp.local_addr().unwrap();
+            // The feed must still be alive when the test checks it, so the
+            // server kills it only once told to. Dropping it right after
+            // the first Get raced that check: under load the feed task saw
+            // the closed connection first, and the check failed.
+            let (checked_alive, kill_feed) = tokio::sync::oneshot::channel::<()>();
 
             let server = tokio::spawn(async move {
                 let (_listener_id, listen_sock) = accept_and_register_listener(&tcp).await;
@@ -1077,6 +1082,7 @@ mod tests {
 
                 // The listener connection dies: no reconnection, so the
                 // near cache must fall back to passthrough from here on.
+                kill_feed.await.unwrap();
                 drop(listen_sock);
 
                 // A second Get, once the feed died, bypassing any local
@@ -1093,6 +1099,7 @@ mod tests {
 
             assert_eq!(near.get(b"key").await.unwrap(), Some(b"value".to_vec()));
             assert!(near.is_alive());
+            checked_alive.send(()).unwrap();
 
             let after_death = poll_until(&near, b"key", b"value-after-death").await;
             assert_eq!(after_death, b"value-after-death");
