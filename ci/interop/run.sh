@@ -14,6 +14,8 @@ java_harness() {
   mvn -q -B -f ci/interop/java/pom.xml exec:java -Dexec.args="$1 $addr"
 }
 
+echo "== Build the Java harness"
+mvn -q -B -f ci/interop/java/pom.xml compile
 echo "== Java writes"
 java_harness write
 echo "== Rust reads what Java wrote"
