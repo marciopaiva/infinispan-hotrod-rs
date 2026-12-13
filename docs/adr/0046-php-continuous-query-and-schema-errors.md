@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed on 2026-12-13, as the PHP half of ADR 0045 and of
+Accepted on 2026-12-13, as the PHP half of ADR 0045 and of
 `HotRodClient::proto_schema_errors` (#267). It widens what the
-extension exposes to PHP, so it needs the maintainer's approval before
-any code.
+extension exposes to PHP; the maintainer approved option 1 as
+proposed.
 
 ## Context
 
