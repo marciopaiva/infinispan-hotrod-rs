@@ -65,7 +65,7 @@ async fn query(client: &HotRodClient, cache: &RemoteCache) -> hotrod_protocol::R
     // tag::query[]
     client
         .register_proto_schema(
-            "book.proto",
+            "library.proto",
             "package library;\nmessage Book {\n  optional string title = 1;\n  optional int32 year = 2;\n}\n",
         )
         .await?;
