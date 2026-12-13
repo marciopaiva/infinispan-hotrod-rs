@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::connection::VersionedResult;
+use crate::continuous_query::TypedContinuousQuery;
 use crate::error::{wrap_marshalling_error as wrap, MarshallingSide, Result};
 use crate::marshall::Marshaller;
 use crate::query::{Query, QueryRow, QueryStream, QueryValue};
@@ -343,6 +344,18 @@ impl<MK: Marshaller, MV: Marshaller> TypedCache<MK, MV> {
             query: self.cache.query(query),
             value_marshaller: self.value_marshaller.clone(),
         }
+    }
+
+    /// `RemoteCache::continuous_query`'s typed counterpart: each event's
+    /// key goes through this cache's key marshaller and a whole entity
+    /// through its value marshaller; a projection passes through, as in
+    /// `query`.
+    pub fn continuous_query(&self, query: impl Into<String>) -> TypedContinuousQuery<'_, MK, MV> {
+        TypedContinuousQuery::new(
+            self.cache.continuous_query(query),
+            self.key_marshaller.clone(),
+            self.value_marshaller.clone(),
+        )
     }
 }
 

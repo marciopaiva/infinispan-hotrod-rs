@@ -7,6 +7,7 @@
 //! that lets this `impl RemoteCache` block reach `call_seed` with no
 //! visibility change.
 
+use crate::continuous_query::ContinuousQuery;
 use crate::error::Result;
 use crate::query::{Query, QueryResult};
 
@@ -19,6 +20,14 @@ impl RemoteCache {
     /// is free to run the query cluster-wide or forward it as needed.
     pub fn query(&self, query: impl Into<String>) -> Query<'_> {
         Query::new(self, query.into())
+    }
+
+    /// Registers `query` (Ickle) as a continuous query on this cache,
+    /// see `docs/adr/0045-continuous-query.md`: the server reports every
+    /// entry that starts to match it, changes while matching, or stops
+    /// matching. A listener, so it goes to the seed like `listen`.
+    pub fn continuous_query(&self, query: impl Into<String>) -> ContinuousQuery<'_> {
+        ContinuousQuery::new(self, query.into())
     }
 
     pub(crate) async fn run_query(&self, request_bytes: Vec<u8>) -> Result<QueryResult> {

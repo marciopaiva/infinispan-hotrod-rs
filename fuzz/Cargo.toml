@@ -67,3 +67,10 @@ path = "fuzz_targets/protostream.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "continuous_query"
+path = "fuzz_targets/continuous_query.rs"
+test = false
+doc = false
+bench = false

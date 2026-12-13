@@ -122,9 +122,12 @@ while let Some(event) = events.next().await {
    reads them, as with typed queries.
 4. **Errors.** A listener event that is not `CacheEvent::Custom`, or
    whose payload is not a type 4403 message, or a result type other
-   than 1 to 3, is an `Error::MalformedQueryResponse`. It is reported,
-   not skipped, since it means the server answered something else than
-   a continuous query.
+   than 1 to 3, is an `Error::MalformedEvent`, the error a listener
+   already gives for an event it cannot read. It is reported, not
+   skipped, since it means the server answered something else than a
+   continuous query. The event was read in full, so the listener stays
+   usable. (Amended during implementation: the first version said
+   `Error::MalformedQueryResponse`.)
 5. **Lifecycle.** Inherited from `CacheListener` (ADR 0006): its own
    connection, no automatic reconnection, and `next` returns `None`
    when the connection closes. Re-registering is up to the caller,

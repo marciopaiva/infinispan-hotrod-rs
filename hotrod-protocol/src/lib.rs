@@ -39,6 +39,7 @@
 mod admin;
 mod client;
 mod connection;
+mod continuous_query;
 mod counter;
 mod counter_listener;
 mod digest;
@@ -73,6 +74,10 @@ mod wire;
 pub use admin::{AdminFlag, Administration, CacheConfig};
 pub use client::{ClientBuilder, HotRodClient};
 pub use connection::{HotRodConnection, VersionedResult, VersionedValue, DEFAULT_TIMEOUT};
+pub use continuous_query::{
+    ContinuousQuery, ContinuousQueryEvent, ContinuousQueryEventKind, ContinuousQueryListener,
+    TypedContinuousQuery, TypedContinuousQueryEvent, TypedContinuousQueryListener,
+};
 pub use counter::{
     CounterConfiguration, CounterManager, CounterType, Storage, StrongCounter, WeakCounter,
 };
@@ -214,6 +219,12 @@ pub mod fuzz_internal {
         mechanism.respond(Some(server_final))
     }
 
+    /// Decodes one continuous query event's payload, as
+    /// `ContinuousQueryListener` does with each `CacheEvent::Custom`.
+    pub fn decode_continuous_query_result(data: &[u8]) -> Result<()> {
+        crate::continuous_query::decode_result(data, false).map(|_| ())
+    }
+
     /// Same shape as `scram_respond`, for DIGEST-SHA-256.
     pub fn digest_respond(
         authcid: &str,
@@ -247,6 +258,10 @@ mod debug_coverage {
         assert_debug::<CacheEventInterests>();
         assert_debug::<CacheIterator>();
         assert_debug::<CacheListener>();
+        assert_debug::<ContinuousQuery<'static>>();
+        assert_debug::<ContinuousQueryEvent>();
+        assert_debug::<ContinuousQueryEventKind>();
+        assert_debug::<ContinuousQueryListener>();
         assert_debug::<ClientBuilder>();
         assert_debug::<ClientStatistics>();
         assert_debug::<CounterConfiguration>();
@@ -282,6 +297,9 @@ mod debug_coverage {
         assert_debug::<TlsConfig>();
         assert_debug::<Transaction>();
         assert_debug::<TypedCache<BytesMarshaller, Utf8Marshaller>>();
+        assert_debug::<TypedContinuousQuery<'static, BytesMarshaller, Utf8Marshaller>>();
+        assert_debug::<TypedContinuousQueryEvent<String, String>>();
+        assert_debug::<TypedContinuousQueryListener<BytesMarshaller, Utf8Marshaller>>();
         assert_debug::<TypedMultimapCache<BytesMarshaller, Utf8Marshaller>>();
         assert_debug::<TypedQuery<'static, Utf8Marshaller>>();
         assert_debug::<TypedQueryStream<'static, Utf8Marshaller>>();

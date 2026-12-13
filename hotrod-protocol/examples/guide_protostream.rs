@@ -4,8 +4,8 @@
 
 use hotrod_protocol::protostream::{unwrap, wrap_scalar, Wrapped};
 use hotrod_protocol::{
-    CacheConfig, Error, Expiration, HotRodClient, ProtoStreamMarshaller, QueryRow, QueryValue,
-    TypedQueryRow,
+    CacheConfig, ContinuousQueryEventKind, Error, Expiration, HotRodClient, ProtoStreamMarshaller,
+    QueryRow, QueryValue, TypedQueryRow,
 };
 
 // tag::message[]
@@ -138,6 +138,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     // end::bytes[]
+
+    // tag::continuous-query[]
+    let mut events = books
+        .continuous_query("FROM library.Book WHERE year < :year")
+        .param("year", QueryValue::Int32(2000))
+        .include_current_state(true)
+        .listen()
+        .await?;
+    // end::continuous-query[]
+
+    let foundation = Book {
+        title: Some("Foundation".into()),
+        year: Some(1951),
+    };
+    books
+        .put(
+            &"isbn-0553293354".to_string(),
+            &foundation,
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await?;
+    books.remove(&"isbn-0553293354".to_string()).await?;
+
+    // tag::continuous-query-events[]
+    // The entry that already matched, then the put and the remove above.
+    for _ in 0..3 {
+        let Some(event) = events.next().await.transpose()? else {
+            break;
+        };
+        match (event.kind, event.row) {
+            (ContinuousQueryEventKind::Joining, Some(TypedQueryRow::Entity(book))) => {
+                println!("{} joined: {:?}", event.key, book.title)
+            }
+            (ContinuousQueryEventKind::Updated, Some(TypedQueryRow::Entity(book))) => {
+                println!("{} changed: {:?}", event.key, book.title)
+            }
+            (ContinuousQueryEventKind::Leaving, _) => println!("{} left", event.key),
+            _ => {}
+        }
+    }
+    events.close().await?;
+    // end::continuous-query-events[]
 
     client.administration().remove_cache("books").await?;
     Ok(())
