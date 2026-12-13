@@ -201,7 +201,12 @@ pub fn unwrap(bytes: &[u8]) -> Result<Wrapped, ProtoStreamError> {
     // The primitives report a truncated buffer as this crate's `Error`;
     // here it is just malformed input.
     fn wire<T>(result: crate::error::Result<T>) -> Result<T, ProtoStreamError> {
-        result.map_err(|err| malformed(err.to_string()))
+        result.map_err(|err| match err {
+            // Its reason alone: the query wording of its display does not
+            // apply to a key or value.
+            crate::error::Error::MalformedQueryResponse(reason) => malformed(reason),
+            other => malformed(other.to_string()),
+        })
     }
     fn utf8(bytes: Vec<u8>, what: &str) -> Result<String, ProtoStreamError> {
         String::from_utf8(bytes).map_err(|_| malformed(format!("{what} is not UTF-8")))
@@ -814,6 +819,15 @@ mod tests {
                 unwrap(bytes)
             );
         }
+    }
+
+    #[test]
+    fn a_truncated_value_says_so() {
+        // A tag for an int32 with no value after it.
+        assert_eq!(
+            unwrap(&[0x28]),
+            Err(ProtoStreamError::Malformed("truncated varint".into()))
+        );
     }
 
     #[test]

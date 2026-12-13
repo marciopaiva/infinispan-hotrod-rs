@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A varint cut short by the end of the input is reported as
+  `Error::MalformedQueryResponse("truncated varint")`, like the other
+  truncated fields, instead of `Error::MalformedVarint`, whose message
+  speaks of a run of more than 10 bytes. `protostream::unwrap` gives
+  the reason alone, without the query wording.
+
 ## [0.13.0] - 2026-12-13
 
 ### Added

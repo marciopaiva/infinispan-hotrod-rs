@@ -49,9 +49,12 @@ pub(crate) fn read_varint(buf: &[u8], pos: &mut usize) -> Result<u64> {
     let mut result: u64 = 0;
     let mut shift = 0u32;
     for _ in 0..MAX_VARINT_BYTES {
-        let byte = *buf.get(*pos).ok_or(Error::MalformedVarint {
-            max_bytes: MAX_VARINT_BYTES,
-        })?;
+        // Running out of bytes is a truncated field, like the other
+        // reads below; `MalformedVarint` is kept for a run of
+        // continuation bytes longer than any varint can be.
+        let byte = *buf
+            .get(*pos)
+            .ok_or_else(|| Error::MalformedQueryResponse("truncated varint".to_string()))?;
         *pos += 1;
         result |= ((byte & 0x7F) as u64) << shift;
         if byte & 0x80 == 0 {
@@ -96,8 +99,8 @@ pub(crate) fn write_tag(buf: &mut Vec<u8>, field: u32, wire_type: u8) {
 }
 
 /// `None` exactly at a clean end of the buffer (no more fields to
-/// read); any other short read is a real `Error::MalformedVarint`,
-/// not a graceful end.
+/// read); any other short read is a truncated field, not a graceful
+/// end.
 pub(crate) fn read_tag(buf: &[u8], pos: &mut usize) -> Result<Option<(u32, u8)>> {
     if *pos >= buf.len() {
         return Ok(None);
@@ -233,13 +236,16 @@ mod tests {
     }
 
     #[test]
-    fn read_varint_rejects_running_past_the_end_of_the_buffer() {
-        let buf = vec![0x80, 0x80];
-        let mut pos = 0;
-        assert!(matches!(
-            read_varint(&buf, &mut pos),
-            Err(Error::MalformedVarint { .. })
-        ));
+    fn read_varint_reports_running_past_the_end_of_the_buffer_as_truncated() {
+        for buf in [vec![], vec![0x80], vec![0x80, 0x80]] {
+            let mut pos = 0;
+            match read_varint(&buf, &mut pos) {
+                Err(Error::MalformedQueryResponse(reason)) => {
+                    assert_eq!(reason, "truncated varint")
+                }
+                other => panic!("{buf:?}: {other:?}"),
+            }
+        }
     }
 
     #[test]
