@@ -6,6 +6,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `HotRodClient::proto_schema_errors` lists every registered schema
+  file the server could not use, with its reason: a syntax error, a
+  type another file defines, or an import that is not registered.
+  `register_proto_schema` succeeds for such a file, since the server
+  stores it anyway, and its types then fail later in ways that do not
+  point back to the schema.
+
 ## [0.13.1] - 2026-12-13
 
 ### Added

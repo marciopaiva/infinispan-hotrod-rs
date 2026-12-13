@@ -72,7 +72,7 @@ mod varint;
 mod wire;
 
 pub use admin::{AdminFlag, Administration, CacheConfig};
-pub use client::{ClientBuilder, HotRodClient};
+pub use client::{ClientBuilder, HotRodClient, ProtoSchemaError};
 pub use connection::{HotRodConnection, VersionedResult, VersionedValue, DEFAULT_TIMEOUT};
 pub use continuous_query::{
     ContinuousQuery, ContinuousQueryEvent, ContinuousQueryEventKind, ContinuousQueryListener,
@@ -285,6 +285,7 @@ mod debug_coverage {
         assert_debug::<NearCacheStatistics>();
         assert_debug::<NearCachedCache>();
         assert_debug::<PoolStatistics>();
+        assert_debug::<ProtoSchemaError>();
         assert_debug::<PutStream>();
         assert_debug::<Query<'static>>();
         assert_debug::<QueryResult>();

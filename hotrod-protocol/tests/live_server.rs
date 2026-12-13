@@ -3334,6 +3334,106 @@ async fn cluster_protostream_entries_are_routed_and_queried_across_nodes() {
         .expect("remove cache");
 }
 
+/// A schema the server cannot use is stored anyway, and
+/// `proto_schema_errors` reports it until it is fixed: a syntax error, a
+/// type another file defines, and an import registered only later.
+#[tokio::test]
+#[ignore]
+async fn proto_schema_errors_reports_rejected_files_until_they_are_fixed() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let client = protostream_client(&[addr], ClientIntelligence::Basic).await;
+    let files = [
+        "schema-errors-good.proto",
+        "schema-errors-syntax.proto",
+        "schema-errors-twice.proto",
+        "schema-errors-imports.proto",
+        "schema-errors-imported.proto",
+    ];
+    let ours = |client: HotRodClient| async move {
+        client
+            .proto_schema_errors()
+            .await
+            .expect("read schema errors")
+            .into_iter()
+            .filter(|error| error.file.starts_with("schema-errors-"))
+            .map(|error| (error.file, error.message))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+
+    let good = "package schemaerrors;\nmessage A { optional string x = 1; }\n";
+    client
+        .register_proto_schema(files[0], good)
+        .await
+        .expect("register");
+    client
+        .register_proto_schema(
+            files[1],
+            "package schemaerrors2;\nmessage B { optional strin x = 1 }\n",
+        )
+        .await
+        .expect("a schema with a syntax error is stored too");
+    client
+        .register_proto_schema(files[2], good)
+        .await
+        .expect("a schema defining a type again is stored too");
+    client
+        .register_proto_schema(
+            files[3],
+            "package schemaerrors3;\nimport \"schema-errors-imported.proto\";\n\
+             message C { optional schemaerrors4.D d = 1; }\n",
+        )
+        .await
+        .expect("a schema whose import is missing is stored too");
+
+    let errors = ours(client.clone()).await;
+    assert_eq!(
+        errors.keys().map(String::as_str).collect::<Vec<_>>(),
+        vec![files[3], files[1], files[2]],
+        "{errors:?}"
+    );
+    assert!(errors[files[1]].contains("Syntax error"), "{errors:?}");
+    assert!(
+        errors[files[2]].contains("Duplicate definition"),
+        "{errors:?}"
+    );
+    assert!(errors[files[3]].contains("not found"), "{errors:?}");
+
+    client
+        .register_proto_schema(
+            files[4],
+            "package schemaerrors4;\nmessage D { optional string y = 1; }\n",
+        )
+        .await
+        .expect("register the import");
+    client
+        .register_proto_schema(
+            files[1],
+            "package schemaerrors2;\nmessage B { optional string x = 1; }\n",
+        )
+        .await
+        .expect("fix the syntax error");
+    let errors = ours(client.clone()).await;
+    assert_eq!(
+        errors.keys().map(String::as_str).collect::<Vec<_>>(),
+        vec![files[2]],
+        "{errors:?}"
+    );
+
+    let metadata = client.cache("___protobuf_metadata");
+    for file in files.iter().rev() {
+        metadata
+            .remove(&hotrod_protocol::protostream::wrap_scalar(
+                &QueryValue::String(file.to_string()),
+            ))
+            .await
+            .expect("remove a schema");
+    }
+    assert!(ours(client).await.is_empty());
+}
+
 /// The next continuous query event, failing the test if none arrives.
 async fn next_cq_event(
     events: &mut TypedContinuousQueryListener<

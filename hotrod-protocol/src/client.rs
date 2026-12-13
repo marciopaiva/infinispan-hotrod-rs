@@ -100,6 +100,35 @@ pub(crate) const DEFAULT_SWITCH_BACK_CHECK_INTERVAL: Duration = Duration::from_s
 /// any other way.
 pub(crate) const PROTOBUF_METADATA_CACHE_NAME: &str = "___protobuf_metadata";
 
+/// The key under which the server lists, one per line, every schema
+/// file in `___protobuf_metadata` it could not use. Each listed file has
+/// its message under `<file>.errors`. Both are written as the schema is
+/// stored, and cleared once the file, or what it imports, is fixed
+/// (checked on Infinispan 15.0 and 16.3).
+const PROTO_SCHEMA_ERRORS_KEY: &str = ".errors";
+const PROTO_SCHEMA_ERRORS_SUFFIX: &str = ".errors";
+
+/// A registered schema file the server could not use, as
+/// `HotRodClient::proto_schema_errors` reports it.
+///
+/// `#[non_exhaustive]` (`docs/adr/0027-api-stability-policy.md`), so a
+/// detail the server adds later can be added here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ProtoSchemaError {
+    /// The file name it was registered under.
+    pub file: String,
+    /// The server's reason, such as a syntax error, a type defined in
+    /// another file too, or an import that is not registered.
+    pub message: String,
+}
+
+impl std::fmt::Display for ProtoSchemaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.file, self.message)
+    }
+}
+
 /// Credentials for one SASL mechanism, kept so a connection opened later
 /// to any node, for any cache, can be authenticated the same way as the
 /// first one, without the caller authenticating it by hand. `Clone` so a
@@ -554,6 +583,10 @@ impl HotRodClient {
     /// regardless of what a request declares, and an unwrapped scalar
     /// carries no type of its own for the server to recognize it as a
     /// string rather than, say, an integer.
+    ///
+    /// The server stores a schema it cannot use as well, so this succeeds
+    /// for a schema with a syntax error or a type defined twice: check
+    /// with `proto_schema_errors` once every file is registered.
     pub async fn register_proto_schema(&self, name: &str, content: &str) -> Result<()> {
         self.cache(PROTOBUF_METADATA_CACHE_NAME)
             .put(
@@ -563,6 +596,35 @@ impl HotRodClient {
                 Expiration::Default,
             )
             .await
+    }
+
+    /// Every registered schema file the server could not use, with its
+    /// reason; empty when all of them are fine.
+    ///
+    /// `register_proto_schema` succeeds even when the server rejects the
+    /// schema, because the server stores the file anyway and keeps the
+    /// error apart. A rejected file defines no types, so values of those
+    /// types later fail on the server in ways that do not point back to
+    /// the schema, such as an unknown type id. Call this once every file
+    /// is registered: a file that imports another one registered after it
+    /// reports a missing import until then, and is fine afterwards.
+    pub async fn proto_schema_errors(&self) -> Result<Vec<ProtoSchemaError>> {
+        let cache = self.cache(PROTOBUF_METADATA_CACHE_NAME);
+        let Some(files) = metadata_string(&cache, PROTO_SCHEMA_ERRORS_KEY).await? else {
+            return Ok(Vec::new());
+        };
+        let mut errors = Vec::new();
+        for file in files.lines().filter(|file| !file.is_empty()) {
+            let key = format!("{file}{PROTO_SCHEMA_ERRORS_SUFFIX}");
+            // Fixed between the two reads: nothing to report.
+            if let Some(message) = metadata_string(&cache, &key).await? {
+                errors.push(ProtoSchemaError {
+                    file: file.to_string(),
+                    message,
+                });
+            }
+        }
+        Ok(errors)
     }
 
     /// The timeout currently bounding every operation on this instance's
@@ -1931,6 +1993,22 @@ where
         .entry(key)
         .or_insert_with(make)
         .clone()
+}
+
+/// One string from `___protobuf_metadata`, where both keys and values
+/// are `WrappedMessage` strings.
+async fn metadata_string(cache: &RemoteCache, key: &str) -> Result<Option<String>> {
+    let Some(bytes) = cache.get(&crate::query::wrap_string(key)).await? else {
+        return Ok(None);
+    };
+    match crate::protostream::unwrap(&bytes) {
+        Ok(crate::protostream::Wrapped::Scalar(crate::query::QueryValue::String(value))) => {
+            Ok(Some(value))
+        }
+        _ => Err(Error::MalformedAdminResponse(format!(
+            "`{key}` in {PROTOBUF_METADATA_CACHE_NAME} is not a string"
+        ))),
+    }
 }
 
 #[cfg(test)]

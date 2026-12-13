@@ -1975,6 +1975,127 @@ pub(crate) mod tests {
         seed_task.await.unwrap();
     }
 
+    /// Reads one `Get` on `___protobuf_metadata`, whose header declares
+    /// `application/x-protostream` for key and value, and returns its
+    /// message id and key.
+    async fn read_metadata_get(stream: &mut tokio::net::TcpStream) -> (u64, Vec<u8>) {
+        assert_eq!(stream.read_u8().await.unwrap(), 0xA0);
+        let id = read_vlong(stream).await.unwrap();
+        let _version = stream.read_u8().await.unwrap();
+        assert_eq!(stream.read_u8().await.unwrap(), 0x03, "expected a Get");
+        assert_eq!(read_array(stream).await.unwrap(), b"___protobuf_metadata");
+        let _flags = read_vint(stream).await.unwrap();
+        let _intelligence = stream.read_u8().await.unwrap();
+        let _topology_id = read_vint(stream).await.unwrap();
+        for _ in 0..2 {
+            assert_eq!(stream.read_u8().await.unwrap(), 1);
+            assert_eq!(read_vint(stream).await.unwrap(), 12);
+            assert_eq!(read_vint(stream).await.unwrap(), 0);
+        }
+        let _additional_params = read_vint(stream).await.unwrap();
+        (id, read_array(stream).await.unwrap())
+    }
+
+    /// Serves `Get`s on `___protobuf_metadata` from `entries`, a missing
+    /// key answered as not found, until the client hangs up.
+    fn serve_metadata(
+        listener: TcpListener,
+        entries: Vec<(&'static str, Vec<u8>)>,
+    ) -> tokio::task::JoinHandle<Vec<String>> {
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut asked = Vec::new();
+            loop {
+                let mut probe = [0u8; 1];
+                if stream.peek(&mut probe).await.unwrap_or(0) == 0 {
+                    return asked;
+                }
+                let (id, key) = read_metadata_get(&mut stream).await;
+                let key = match crate::protostream::unwrap(&key).unwrap() {
+                    crate::protostream::Wrapped::Scalar(QueryValue::String(key)) => key,
+                    other => panic!("unexpected key {other:?}"),
+                };
+                let resp = match entries.iter().find(|(name, _)| *name == key) {
+                    Some((_, value)) => {
+                        let mut resp = response_header(id, 0x04, 0x00);
+                        write_array(&mut resp, value);
+                        resp
+                    }
+                    None => response_header(id, 0x04, 0x02),
+                };
+                stream.write_all(&resp).await.unwrap();
+                asked.push(key);
+            }
+        })
+    }
+
+    fn wrapped_string(value: &str) -> Vec<u8> {
+        wrapped_scalar_bytes(&QueryValue::String(value.to_string()))
+    }
+
+    #[tokio::test]
+    async fn proto_schema_errors_reads_each_listed_file_and_skips_a_fixed_one() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = serve_metadata(
+            listener,
+            vec![
+                (".errors", wrapped_string("bad.proto\nfixed.proto\n")),
+                (
+                    "bad.proto.errors",
+                    wrapped_string("Syntax error in bad.proto at 2:34: unexpected label: }"),
+                ),
+            ],
+        );
+
+        let client = client_with_seeds(vec![addr], addr);
+        let errors = client.proto_schema_errors().await.expect("errors");
+        assert_eq!(
+            errors,
+            vec![crate::client::ProtoSchemaError {
+                file: "bad.proto".into(),
+                message: "Syntax error in bad.proto at 2:34: unexpected label: }".into(),
+            }]
+        );
+        assert_eq!(
+            errors[0].to_string(),
+            "bad.proto: Syntax error in bad.proto at 2:34: unexpected label: }"
+        );
+        drop(client);
+        assert_eq!(
+            server.await.unwrap(),
+            vec![".errors", "bad.proto.errors", "fixed.proto.errors"]
+        );
+    }
+
+    #[tokio::test]
+    async fn proto_schema_errors_is_empty_when_nothing_is_listed() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = serve_metadata(listener, Vec::new());
+
+        let client = client_with_seeds(vec![addr], addr);
+        assert_eq!(client.proto_schema_errors().await.expect("errors"), vec![]);
+        drop(client);
+        assert_eq!(server.await.unwrap(), vec![".errors"]);
+    }
+
+    #[tokio::test]
+    async fn proto_schema_errors_rejects_a_value_that_is_not_a_string() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _server = serve_metadata(
+            listener,
+            vec![(".errors", wrapped_scalar_bytes(&QueryValue::Int32(1)))],
+        );
+
+        let client = client_with_seeds(vec![addr], addr);
+        assert!(matches!(
+            client.proto_schema_errors().await,
+            Err(Error::MalformedAdminResponse(_))
+        ));
+    }
+
     /// Covers `docs/adr/0010-client-statistics-and-tracing.md`'s
     /// instrumented set end to end: a hit and a miss (`get`), a store
     /// (`put`), a remove (`remove`), and a bulk read with one hit and
