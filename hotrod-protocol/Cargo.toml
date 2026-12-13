@@ -43,3 +43,5 @@ rustls-native-certs = "0.8"
 
 [dev-dependencies]
 rcgen = "0.14.10"
+# Only to test `proto_message!` against real prost types (ADR 0043).
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }

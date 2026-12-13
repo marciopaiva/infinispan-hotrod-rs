@@ -54,6 +54,7 @@ mod multimap;
 mod near_cache;
 mod pool;
 mod protobuf_wire;
+pub mod protostream;
 mod query;
 mod remote_cache;
 mod sasl;
@@ -83,6 +84,9 @@ pub use listener::{CacheEvent, CacheEventInterests, CacheListener, ListenOptions
 pub use marshall::{BytesMarshaller, Marshaller, Utf8Marshaller};
 pub use multimap::{MultimapCache, MultimapEntry};
 pub use near_cache::{NearCacheOptions, NearCachedCache};
+pub use protostream::{
+    MessageType, ProtoMessage, ProtoStream, ProtoStreamError, ProtoStreamMarshaller, Wrapped,
+};
 pub use query::{Query, QueryResult, QueryRow, QueryStream, QueryValue};
 pub use remote_cache::RemoteCache;
 pub use stats::{ClientStatistics, NearCacheStatistics, PoolStatistics};

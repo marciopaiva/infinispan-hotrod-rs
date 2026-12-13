@@ -227,12 +227,56 @@ jobs:
           INFINISPAN_VERSION: ${{ matrix.infinispan }}
 
       - name: Live-server tests
-        run: cargo test --test live_server -- --ignored --skip cluster_ --skip tls_ --skip multicluster_
+        run: cargo test --test live_server -- --ignored --skip cluster_ --skip tls_ --skip multicluster_ --skip interop_
         env:
           INFINISPAN_VERSION: ${{ matrix.infinispan }}
           INFINISPAN_ADDR: 127.0.0.1:11222
           INFINISPAN_USER: testuser
           INFINISPAN_PASS: testpass
+
+      - name: Stop Infinispan
+        if: always()
+        run: ci/infinispan/teardown.sh
+
+  interop-test:
+    needs: test
+    runs-on: ubuntu-latest
+    # The Java client and this crate read, write and query each other's
+    # ProtoStream entries (ADR 0043), on the oldest and newest servers.
+    strategy:
+      fail-fast: false
+      matrix:
+        infinispan: ["15.0", "16.3"]
+    name: interop-test (Infinispan ${{ matrix.infinispan }})
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: ci/interop/java/pom.xml
+
+      - name: Start Infinispan
+        run: ci/infinispan/setup.sh
+        env:
+          INFINISPAN_VERSION: ${{ matrix.infinispan }}
+
+      - name: Java and Rust round trip
+        run: ci/interop/run.sh
+        env:
+          INFINISPAN_ADDR: 127.0.0.1:11222
+          INFINISPAN_USER: testuser
+          INFINISPAN_PASS: testpass
+
+      - name: Infinispan logs on failure
+        if: failure()
+        run: docker logs infinispan-live-test 2>&1 | tail -100
 
       - name: Stop Infinispan
         if: always()

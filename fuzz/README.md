@@ -32,6 +32,7 @@ cargo +nightly fuzz run array_and_string
 cargo +nightly fuzz run topology_update
 cargo +nightly fuzz run response_header
 cargo +nightly fuzz run sasl_challenge
+cargo +nightly fuzz run protostream
 ```
 
 Each runs until stopped (`Ctrl-C`) or until it finds a crash. Bound a
@@ -72,6 +73,10 @@ from scratch.
   `respond`, fed arbitrary bytes as the server's challenge (fixed,
   non-fuzzed credentials): the one part of either exchange where the
   bytes come from the server, not from this client's own caller.
+* **`protostream`**: `protostream::unwrap`, which reads keys and
+  values other clients wrote (`docs/adr/0043-protostream-interop.md`).
+  Beyond not panicking, a value it reads must survive being wrapped
+  again and read back unchanged.
 
 ## Why a `fuzzing` feature on the main crate
 

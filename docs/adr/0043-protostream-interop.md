@@ -107,16 +107,24 @@ Option 2 can follow later, behind its own decision, if users ask for it.
    `encode` and `decode`, and a declarative macro that implements it
    for a `prost` type without the crate depending on `prost`.
 3. **`ProtoStreamMarshaller<T>`**, a `Marshaller` for `TypedCache`.
-   Keys can be `String`, `i32`, `i64`, `bool`, `Vec<u8>` or a
-   `ProtoMessage`, each wrapped the way the Java client wraps it, so the
-   same key finds the same entry from any client. Values are
-   `ProtoMessage`s wrapped with their type name. A value it reads back
-   with a type id or another type name is an `Error::Marshalling`, not a
-   wrong decode.
-4. **Typed query rows.** `QueryRow::Entity` keeps returning the inner
-   message bytes, so `TypedQuery` decodes them with `ProtoMessage`
-   directly instead of through the cache's value marshaller, which
-   expects the wrapper.
+   Keys and values can be `String`, `i32`, `i64`, `bool`, `f64`, `f32`,
+   `Vec<u8>` or a `ProtoMessage`, each wrapped the way the Java client
+   wraps it, so the same key finds the same entry from any client. A
+   message type with a type id is written with the id, as Java writes
+   it, and read by id or by name. Reading is strict: an `int64` read as
+   an `i32`, or another message type, is a `ProtoStreamError` (an
+   `Error::Marshalling` through `TypedCache`), never a wrong decode.
+4. **Query rows.** The live tests showed that a real server (15.0 to
+   16.3) returns each whole entity as the stored value inside
+   `wrappedBytes`, not as a message at the top level, and that the Java
+   client decodes it with the cache's marshaller. Those rows used to come
+   back as `QueryRow::Columns` with one `QueryValue::Bytes`, against the
+   documented contract; a fake server in the unit tests that sent
+   entities the other way hid it. `QueryRow::Entity` now carries the
+   stored value whenever the query has no projection, so `TypedQuery`
+   decodes it with the value marshaller as it is, and no separate path
+   for query entities is needed. (Amended during implementation; the
+   accepted text had `TypedQuery` decode the inner message bytes.)
 5. **Schemas** stay `HotRodClient::register_proto_schema`; nothing
    changes there.
 6. **No guard on the untyped `put`.** It stays a byte API. The guide
