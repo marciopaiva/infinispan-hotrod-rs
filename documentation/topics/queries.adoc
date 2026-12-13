@@ -12,7 +12,14 @@ Register the schema and run a query with parameters:
 include::{rust_examples}/guide_features.rs[tag=query,indent=0]
 ----
 
-A query that selects whole entities returns each one as Protobuf bytes; decode them with the marshaller of your schema, or query through a typed cache.
+A query that selects whole entities returns each one as `QueryRow::Entity`, with the value as the cache stores it.
+Decode it with the marshaller that wrote it, or query through a typed cache, which does that for you:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_protostream.rs[tag=query,indent=0]
+----
+
 A projection returns `QueryRow::Columns` with scalar values.
 
 === Streaming Results

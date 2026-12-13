@@ -34,7 +34,7 @@ curl --fail --silent --show-error --digest -u admin:password -X POST \
   -d '{"distributed-cache":{"mode":"SYNC"}}' \
   http://127.0.0.1:11222/rest/v2/caches/demo
 
-for example in guide_getting_started guide_cache_operations guide_features; do
+for example in guide_getting_started guide_cache_operations guide_features guide_protostream; do
   echo "== $example"
   cargo run --quiet -p hotrod-protocol --example "$example"
 done

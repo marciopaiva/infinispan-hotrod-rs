@@ -9,6 +9,40 @@ Choose a marshaller for the keys and one for the values:
 include::{rust_examples}/guide_cache_operations.rs[tag=typed,indent=0]
 ----
 
-The crate provides `BytesMarshaller` and `Utf8Marshaller`.
-For JSON, Protobuf or any other format, implement the `Marshaller` trait.
+The crate provides `BytesMarshaller`, `Utf8Marshaller` and `ProtoStreamMarshaller`.
+For JSON or any other format, implement the `Marshaller` trait.
 A typed cache has the same methods as the cache it wraps, and its queries return typed entities.
+
+=== Sharing Entries with Other Clients
+
+The Java, Go, .NET, Node.js and C++ clients store keys and values in the ProtoStream format: each one wrapped in a `WrappedMessage` that says what it holds.
+`ProtoStreamMarshaller` stores them the same way, so every client reads, writes and queries the same entries.
+A key is found only by its exact bytes, so the key type must match the one the other client uses: `String`, `i32` for a Java `Integer`, `i64` for a `Long`, `bool`, `f64`, `f32` or `Vec<u8>`.
+
+The crate has no Protobuf library of its own.
+A message type implements `ProtoMessage` with the library that generated it.
+For `prost` types, `proto_message!` does it in one line:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_protostream.rs[tag=message,indent=0]
+----
+
+When the schema gives a type a numeric id (`@ProtoTypeId` in Java), declare it too, as in `proto_message!(Tagged, "shop.Tagged", id = 100001)`, so the bytes match the ones Java writes.
+
+Register the schema and create a cache with the `application/x-protostream` encoding:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_protostream.rs[tag=cache,indent=0]
+----
+
+Then use the marshaller for the keys, the values or both:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_protostream.rs[tag=typed,indent=0]
+----
+
+IMPORTANT: Every value in a cache you query must be written this way.
+A single value written as plain bytes, for example with `put` on the untyped cache, makes every query on that cache fail.

@@ -136,8 +136,9 @@ use, and whether the PHP extension exposes it.
 | Transactions | Yes | Yes (`NON_XA`, one-phase commit only; real XA and recovery not yet implemented) | Yes | Yes (`Cache::transaction`, scoped to a callable) |
 | Multimap cache | Yes | Yes | Yes | Yes |
 | Counters | Yes | Yes (not hash-routed by counter name like the Java client; always goes to the seed; value-change listeners supported) | Yes | Yes (with listeners) |
-| Typed values (`Marshaller` trait, `TypedCache`) | Yes | Yes (bytes/UTF-8 built in; bring your own format otherwise; also covers remote query and multimap cache) | Yes | n/a (keys and values are PHP strings; the framework packages serialize) |
-| Remote query (Protobuf / Ickle) | Yes | Yes (entities/projections as bytes or scalars; `execute_statement` for DELETE/UPDATE; `stream` pages through large result sets instead of buffering) | Partial (the request/response path is, but only with zero matching rows: this crate has no Protobuf marshaller of its own to store a real entity with, see `docs/adr/0013-remote-query.md`) | Yes (`query`, `executeStatement`, `registerProtoSchema`; paged with offset and limit, no `stream`) |
+| Typed values (`Marshaller` trait, `TypedCache`) | Yes | Yes (bytes, UTF-8 and ProtoStream built in; bring your own format otherwise; also covers remote query and multimap cache) | Yes | n/a (keys and values are PHP strings; the framework packages serialize) |
+| ProtoStream entries shared with other clients (`ProtoStreamMarshaller`) | Yes | Yes (scalar keys and values as the Java client wraps them; messages through a `ProtoMessage` trait, `proto_message!` for `prost` types) | Yes (read, written and queried by the Java client on the oldest and newest servers, ADR 0043) | No (planned as its own decision) |
+| Remote query (Protobuf / Ickle) | Yes | Yes (entities/projections as bytes or scalars; `execute_statement` for DELETE/UPDATE; `stream` pages through large result sets instead of buffering) | Yes (entities, projections and REST against every supported server, ADR 0043) | Yes (`query`, `executeStatement`, `registerProtoSchema`; paged with offset and limit, no `stream`) |
 | Remote task execution | Yes | Yes (`execute`/`execute_near`; params and result are raw bytes, no typed wrapper yet) | No (the CI server image has no script engine to deploy a task with, confirmed empirically and documented in `docs/adr/0025-remote-task-execution.md`) | Yes (`Cache::execute`) |
 | Streaming for large values | Yes | Yes (needs Infinispan 15.1 or newer) | Yes | Yes (`getStream`, `putStream`) |
 | Server-side iteration | Yes | Yes | Yes | Yes (`Cache::iterate`, an `\Iterator`) |
@@ -183,8 +184,7 @@ client's own code, so the "Validated" column applies to them.
 - Counters are not hash-routed by name the way the Java client routes
   them: every counter operation goes through the active seed.
 - A handful of behaviors are implemented and unit-tested but not yet
-  exercised against a real server: remote query with actual matching
-  rows, remote task execution, the retry policy under a live
+  exercised against a real server: remote task execution, the retry policy under a live
   mid-operation node failure, and automatic multi-cluster failover.
   See the matching rows' notes in the [feature matrix](#feature-matrix).
 - The PHP extension leaves out server-side listener filters and
