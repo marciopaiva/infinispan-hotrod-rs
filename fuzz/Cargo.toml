@@ -60,3 +60,10 @@ path = "fuzz_targets/sasl_challenge.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "protostream"
+path = "fuzz_targets/protostream.rs"
+test = false
+doc = false
+bench = false

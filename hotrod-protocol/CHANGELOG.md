@@ -6,6 +6,18 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `ProtoStreamMarshaller` stores keys and values the way the Java, Go,
+  .NET, Node.js and C++ clients do, each one in a `WrappedMessage`, so
+  every client reads, writes and queries the same entries. Scalar keys
+  and values match the Java client byte for byte; message types
+  implement the new `ProtoMessage` trait, and `proto_message!`
+  implements it for a `prost` type without this crate depending on
+  `prost`. The `protostream` module has the same encoding for bytes:
+  `wrap_scalar`, `wrap_message`, `wrap_message_with_id` and `unwrap`
+  (ADR 0043).
+
 ## [0.12.0] - 2026-12-12
 
 ### Added

@@ -20,11 +20,13 @@
 
 use crate::error::{Error, Result};
 use crate::protobuf_wire::{
-    read_fixed32, read_fixed64, read_int32, read_int64, read_length_delimited, read_tag,
-    read_varint, skip_field, write_fixed32, write_fixed64, write_int32, write_int64,
-    write_length_delimited, write_tag, write_varint, WIRE_TYPE_FIXED32, WIRE_TYPE_FIXED64,
-    WIRE_TYPE_LENGTH_DELIMITED, WIRE_TYPE_VARINT,
+    read_int32, read_length_delimited, read_tag, read_varint, skip_field, write_int32, write_int64,
+    write_length_delimited, write_tag, WIRE_TYPE_LENGTH_DELIMITED, WIRE_TYPE_VARINT,
 };
+#[cfg(test)]
+use crate::protobuf_wire::{read_int64, write_varint};
+#[cfg(test)]
+use crate::protostream::{WRAPPED_MESSAGE, WRAPPED_TYPE_ID, WRAPPED_TYPE_NAME};
 use crate::remote_cache::RemoteCache;
 
 /// A scalar value a query's named parameter can take, or a projected
@@ -77,186 +79,32 @@ enum WrappedValue {
     Entity(Vec<u8>),
 }
 
-const WRAPPED_DOUBLE: u32 = 1;
-const WRAPPED_FLOAT: u32 = 2;
-const WRAPPED_INT64: u32 = 3;
-const WRAPPED_UINT64: u32 = 4;
-const WRAPPED_INT32: u32 = 5;
-const WRAPPED_BOOL: u32 = 8;
-const WRAPPED_STRING: u32 = 9;
-const WRAPPED_BYTES: u32 = 10;
-const WRAPPED_UINT32: u32 = 11;
-const WRAPPED_MESSAGE: u32 = 17;
-const WRAPPED_TYPE_NAME: u32 = 16;
-const WRAPPED_TYPE_ID: u32 = 19;
-const WRAPPED_EMPTY: u32 = 26;
-
 /// `WrappedMessage`-wraps a plain UTF-8 string: `___protobuf_metadata`
 /// needs both its key and value written this way, confirmed
 /// empirically against a live server
 /// (`docs/adr/0013-remote-query.md`), so `HotRodClient::
-/// register_proto_schema` reuses this instead of duplicating
-/// `write_wrapped_scalar`'s string case.
+/// register_proto_schema` reuses this.
 pub(crate) fn wrap_string(value: &str) -> Vec<u8> {
-    let mut buf = Vec::new();
-    write_wrapped_scalar(&mut buf, &QueryValue::String(value.to_string()));
-    buf
+    crate::protostream::wrap_scalar(&QueryValue::String(value.to_string()))
 }
 
 /// Writes `value` as a `WrappedMessage`'s bytes: used for a named
-/// parameter's value, which is always a scalar in this phase (a query
-/// parameter is never itself a whole entity).
+/// parameter's value, which is always a scalar (a query parameter is
+/// never itself a whole entity).
 fn write_wrapped_scalar(buf: &mut Vec<u8>, value: &QueryValue) {
-    match value {
-        QueryValue::Double(v) => {
-            write_tag(buf, WRAPPED_DOUBLE, WIRE_TYPE_FIXED64);
-            write_fixed64(buf, v.to_bits());
-        }
-        QueryValue::Float(v) => {
-            write_tag(buf, WRAPPED_FLOAT, WIRE_TYPE_FIXED32);
-            write_fixed32(buf, v.to_bits());
-        }
-        QueryValue::Int64(v) => {
-            write_tag(buf, WRAPPED_INT64, WIRE_TYPE_VARINT);
-            write_int64(buf, *v);
-        }
-        QueryValue::UInt64(v) => {
-            write_tag(buf, WRAPPED_UINT64, WIRE_TYPE_VARINT);
-            write_varint(buf, *v);
-        }
-        QueryValue::Int32(v) => {
-            write_tag(buf, WRAPPED_INT32, WIRE_TYPE_VARINT);
-            write_int32(buf, *v);
-        }
-        QueryValue::UInt32(v) => {
-            write_tag(buf, WRAPPED_UINT32, WIRE_TYPE_VARINT);
-            write_varint(buf, u64::from(*v));
-        }
-        QueryValue::Bool(v) => {
-            write_tag(buf, WRAPPED_BOOL, WIRE_TYPE_VARINT);
-            write_varint(buf, u64::from(*v));
-        }
-        QueryValue::String(v) => {
-            write_tag(buf, WRAPPED_STRING, WIRE_TYPE_LENGTH_DELIMITED);
-            write_length_delimited(buf, v.as_bytes());
-        }
-        QueryValue::Bytes(v) => {
-            write_tag(buf, WRAPPED_BYTES, WIRE_TYPE_LENGTH_DELIMITED);
-            write_length_delimited(buf, v);
-        }
-        QueryValue::Null => {
-            write_tag(buf, WRAPPED_EMPTY, WIRE_TYPE_VARINT);
-            write_varint(buf, 1);
-        }
-    }
+    crate::protostream::write_scalar(buf, value);
 }
 
-/// Decodes one `WrappedMessage` from `bytes`, already isolated by the
-/// caller (a length-delimited field's own content, never a larger
-/// buffer with more fields after it): tolerant of field order and of
-/// fields this phase does not recognize (`skip_field`), matching the
-/// forward-compatible stance the format's own documentation asks for.
+/// Decodes one `WrappedMessage` from a query response
+/// (`crate::protostream::unwrap`), reporting bad input as a malformed
+/// query response. The type of a whole entity is not kept: a
+/// `QueryRow::Entity` carries only the message bytes (ADR 0013).
 fn decode_wrapped_value(bytes: &[u8]) -> Result<WrappedValue> {
-    /// A known field's wire type didn't match what that field is
-    /// defined to carry: reading it with the field's own reader would
-    /// consume the wrong byte count and desync every field after it,
-    /// so this is reported as malformed instead.
-    fn check_wire_type(field: u32, actual: u8, expected: u8) -> Result<()> {
-        if actual != expected {
-            return Err(Error::MalformedQueryResponse(format!(
-                "WrappedMessage field {field} has wire type {actual}, expected {expected}"
-            )));
-        }
-        Ok(())
+    match crate::protostream::unwrap(bytes) {
+        Ok(crate::protostream::Wrapped::Scalar(value)) => Ok(WrappedValue::Scalar(value)),
+        Ok(crate::protostream::Wrapped::Message { bytes, .. }) => Ok(WrappedValue::Entity(bytes)),
+        Err(err) => Err(Error::MalformedQueryResponse(err.to_string())),
     }
-
-    let mut pos = 0;
-    let mut scalar: Option<QueryValue> = None;
-    let mut type_id: Option<u32> = None;
-    let mut type_name: Option<String> = None;
-    let mut message_bytes: Option<Vec<u8>> = None;
-    let mut is_empty = false;
-
-    while let Some((field, wire_type)) = read_tag(bytes, &mut pos)? {
-        match field {
-            WRAPPED_DOUBLE => {
-                check_wire_type(field, wire_type, WIRE_TYPE_FIXED64)?;
-                scalar = Some(QueryValue::Double(f64::from_bits(read_fixed64(
-                    bytes, &mut pos,
-                )?)));
-            }
-            WRAPPED_FLOAT => {
-                check_wire_type(field, wire_type, WIRE_TYPE_FIXED32)?;
-                scalar = Some(QueryValue::Float(f32::from_bits(read_fixed32(
-                    bytes, &mut pos,
-                )?)));
-            }
-            WRAPPED_INT64 => {
-                check_wire_type(field, wire_type, WIRE_TYPE_VARINT)?;
-                scalar = Some(QueryValue::Int64(read_int64(bytes, &mut pos)?));
-            }
-            WRAPPED_UINT64 => {
-                check_wire_type(field, wire_type, WIRE_TYPE_VARINT)?;
-                scalar = Some(QueryValue::UInt64(read_varint(bytes, &mut pos)?));
-            }
-            WRAPPED_INT32 => {
-                check_wire_type(field, wire_type, WIRE_TYPE_VARINT)?;
-                scalar = Some(QueryValue::Int32(read_int32(bytes, &mut pos)?));
-            }
-            WRAPPED_BOOL => {
-                check_wire_type(field, wire_type, WIRE_TYPE_VARINT)?;
-                scalar = Some(QueryValue::Bool(read_varint(bytes, &mut pos)? != 0));
-            }
-            WRAPPED_STRING => {
-                check_wire_type(field, wire_type, WIRE_TYPE_LENGTH_DELIMITED)?;
-                scalar = Some(QueryValue::String(String::from_utf8(
-                    read_length_delimited(bytes, &mut pos)?,
-                )?));
-            }
-            WRAPPED_BYTES => {
-                check_wire_type(field, wire_type, WIRE_TYPE_LENGTH_DELIMITED)?;
-                scalar = Some(QueryValue::Bytes(read_length_delimited(bytes, &mut pos)?));
-            }
-            WRAPPED_UINT32 => {
-                check_wire_type(field, wire_type, WIRE_TYPE_VARINT)?;
-                scalar = Some(QueryValue::UInt32(read_varint(bytes, &mut pos)? as u32));
-            }
-            WRAPPED_TYPE_NAME => {
-                check_wire_type(field, wire_type, WIRE_TYPE_LENGTH_DELIMITED)?;
-                type_name = Some(String::from_utf8(read_length_delimited(bytes, &mut pos)?)?);
-            }
-            WRAPPED_TYPE_ID => {
-                check_wire_type(field, wire_type, WIRE_TYPE_VARINT)?;
-                type_id = Some(read_varint(bytes, &mut pos)? as u32);
-            }
-            WRAPPED_MESSAGE => {
-                check_wire_type(field, wire_type, WIRE_TYPE_LENGTH_DELIMITED)?;
-                message_bytes = Some(read_length_delimited(bytes, &mut pos)?);
-            }
-            WRAPPED_EMPTY => {
-                check_wire_type(field, wire_type, WIRE_TYPE_VARINT)?;
-                read_varint(bytes, &mut pos)?;
-                is_empty = true;
-            }
-            _ => skip_field(bytes, &mut pos, wire_type)?,
-        }
-    }
-
-    if is_empty {
-        return Ok(WrappedValue::Scalar(QueryValue::Null));
-    }
-    if let Some(bytes) = message_bytes {
-        if type_id.is_some() == type_name.is_some() {
-            return Err(Error::MalformedQueryResponse(format!(
-                "a WrappedMessage has a message payload but {} a type id and a type name",
-                if type_id.is_some() { "both" } else { "neither" }
-            )));
-        }
-        return Ok(WrappedValue::Entity(bytes));
-    }
-    scalar.map(WrappedValue::Scalar).ok_or_else(|| {
-        Error::MalformedQueryResponse("a WrappedMessage has no recognized field set".to_string())
-    })
 }
 
 const NAMED_PARAMETER_NAME: u32 = 1;
