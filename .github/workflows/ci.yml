@@ -261,7 +261,12 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
-          cache-dependency-path: ci/interop/java/pom.xml
+          # run.sh as well as the POM: a cache saved before run.sh
+          # compiled the harness lacked the plugins compile needs, and a
+          # cache hit is never saved again, so every run fetched them.
+          cache-dependency-path: |
+            ci/interop/java/pom.xml
+            ci/interop/run.sh
 
       # The runner's own PHP, with the headers and clang that
       # ext-php-rs builds against; composer comes with the image.
