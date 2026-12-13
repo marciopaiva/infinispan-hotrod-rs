@@ -815,7 +815,7 @@ mod tests {
     /// this cache's own value marshaller.
     #[tokio::test]
     async fn typed_query_execute_unmarshalls_whole_entities() {
-        use crate::query::test_support::{query_response_bytes, wrapped_entity_bytes};
+        use crate::query::test_support::{query_response_bytes, stored_entity_bytes};
 
         let seed_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let seed_addr = seed_listener.local_addr().unwrap();
@@ -825,11 +825,7 @@ mod tests {
             assert_eq!(opcode, 0x1F, "expected a Query request");
             let _request_body = read_array(&mut stream).await.unwrap();
 
-            let response = query_response_bytes(
-                0,
-                &[wrapped_entity_bytes("org.example.Greeting", b"hello")],
-                1,
-            );
+            let response = query_response_bytes(0, &[stored_entity_bytes(b"hello")], 1);
             let mut resp = response_header(id, 0x20, 0x00);
             write_array(&mut resp, &response);
             stream.write_all(&resp).await.unwrap();
@@ -946,7 +942,7 @@ mod tests {
     /// page. `docs/adr/0024-remote-query-streaming.md`.
     #[tokio::test]
     async fn typed_query_stream_unmarshalls_whole_entities_across_pages() {
-        use crate::query::test_support::{query_response_bytes, wrapped_entity_bytes};
+        use crate::query::test_support::{query_response_bytes, stored_entity_bytes};
 
         let seed_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let seed_addr = seed_listener.local_addr().unwrap();
@@ -958,11 +954,7 @@ mod tests {
             let (id, opcode) = read_request_opcode(&mut stream).await;
             assert_eq!(opcode, 0x1F, "expected a Query request");
             let _request_body = read_array(&mut stream).await.unwrap();
-            let response = query_response_bytes(
-                0,
-                &[wrapped_entity_bytes("org.example.Greeting", b"hello")],
-                2,
-            );
+            let response = query_response_bytes(0, &[stored_entity_bytes(b"hello")], 2);
             let mut resp = response_header(id, 0x20, 0x00);
             write_array(&mut resp, &response);
             stream.write_all(&resp).await.unwrap();
@@ -971,11 +963,7 @@ mod tests {
             let (id, opcode) = read_request_opcode(&mut stream).await;
             assert_eq!(opcode, 0x1F, "expected a Query request");
             let _request_body = read_array(&mut stream).await.unwrap();
-            let response = query_response_bytes(
-                0,
-                &[wrapped_entity_bytes("org.example.Greeting", b"world")],
-                2,
-            );
+            let response = query_response_bytes(0, &[stored_entity_bytes(b"world")], 2);
             let mut resp = response_header(id, 0x20, 0x00);
             write_array(&mut resp, &response);
             stream.write_all(&resp).await.unwrap();
@@ -1019,7 +1007,7 @@ mod tests {
     /// `get`/`put` already have.
     #[tokio::test]
     async fn typed_query_execute_surfaces_a_failing_value_marshaller() {
-        use crate::query::test_support::{query_response_bytes, wrapped_entity_bytes};
+        use crate::query::test_support::{query_response_bytes, stored_entity_bytes};
 
         let seed_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let seed_addr = seed_listener.local_addr().unwrap();
@@ -1029,11 +1017,7 @@ mod tests {
             assert_eq!(opcode, 0x1F, "expected a Query request");
             let _request_body = read_array(&mut stream).await.unwrap();
 
-            let response = query_response_bytes(
-                0,
-                &[wrapped_entity_bytes("org.example.Greeting", b"hello")],
-                1,
-            );
+            let response = query_response_bytes(0, &[stored_entity_bytes(b"hello")], 1);
             let mut resp = response_header(id, 0x20, 0x00);
             write_array(&mut resp, &response);
             stream.write_all(&resp).await.unwrap();

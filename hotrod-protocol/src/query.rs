@@ -55,10 +55,16 @@ pub enum QueryValue {
     Null,
 }
 
-/// One row of a query's results: a whole matching entity (its raw
-/// Protobuf-encoded bytes, for the caller's own `Marshaller` to
-/// decode) when the query has no projection, or one value per
-/// projected column (`SELECT a, b, ...`) when it does.
+/// One row of a query's results: a whole matching entity when the
+/// query has no projection, or one value per projected column
+/// (`SELECT a, b, ...`) when it does.
+///
+/// An entity's bytes are the value as the cache stores it, a
+/// `WrappedMessage` in a cache that can be queried, so the `Marshaller`
+/// that wrote it reads it back (`ProtoStreamMarshaller` for entries
+/// written the way other clients write them). The server returns each
+/// entity this way, inside `wrappedBytes`, and the Java client decodes
+/// it with the cache's marshaller the same way.
 #[derive(Debug, Clone, PartialEq)]
 pub enum QueryRow {
     Entity(Vec<u8>),
@@ -71,11 +77,8 @@ pub enum QueryRow {
 /// opaque bytes.
 enum WrappedValue {
     Scalar(QueryValue),
-    /// `type_id`/`type_name` are not kept here: nothing downstream
-    /// consumes them (`QueryRow::Entity` carries only the bytes, see
-    /// ADR 0013), so `decode_wrapped_value` only uses them locally,
-    /// to validate that exactly one was present before discarding
-    /// both.
+    /// A message at the top level of a result, kept with its wrapper so
+    /// it reads like an entity returned inside `wrappedBytes`.
     Entity(Vec<u8>),
 }
 
@@ -97,12 +100,11 @@ fn write_wrapped_scalar(buf: &mut Vec<u8>, value: &QueryValue) {
 
 /// Decodes one `WrappedMessage` from a query response
 /// (`crate::protostream::unwrap`), reporting bad input as a malformed
-/// query response. The type of a whole entity is not kept: a
-/// `QueryRow::Entity` carries only the message bytes (ADR 0013).
+/// query response.
 fn decode_wrapped_value(bytes: &[u8]) -> Result<WrappedValue> {
     match crate::protostream::unwrap(bytes) {
         Ok(crate::protostream::Wrapped::Scalar(value)) => Ok(WrappedValue::Scalar(value)),
-        Ok(crate::protostream::Wrapped::Message { bytes, .. }) => Ok(WrappedValue::Entity(bytes)),
+        Ok(crate::protostream::Wrapped::Message { .. }) => Ok(WrappedValue::Entity(bytes.to_vec())),
         Err(err) => Err(Error::MalformedQueryResponse(err.to_string())),
     }
 }
@@ -232,7 +234,12 @@ fn build_rows(projection_size: i32, results: Vec<WrappedValue>) -> Result<Vec<Qu
         return Ok(results
             .into_iter()
             .map(|value| match value {
-                WrappedValue::Entity(bytes) => QueryRow::Entity(bytes),
+                // How a real server returns a whole entity: the stored
+                // value inside `wrappedBytes` (15.1 and 16.0, checked
+                // live; ADR 0043).
+                WrappedValue::Entity(bytes) | WrappedValue::Scalar(QueryValue::Bytes(bytes)) => {
+                    QueryRow::Entity(bytes)
+                }
                 WrappedValue::Scalar(value) => QueryRow::Columns(vec![value]),
             })
             .collect());
@@ -548,13 +555,10 @@ pub(crate) mod test_support {
         buf
     }
 
-    pub(crate) fn wrapped_entity_bytes(type_name: &str, entity_bytes: &[u8]) -> Vec<u8> {
-        let mut buf = Vec::new();
-        write_tag(&mut buf, WRAPPED_TYPE_NAME, WIRE_TYPE_LENGTH_DELIMITED);
-        write_length_delimited(&mut buf, type_name.as_bytes());
-        write_tag(&mut buf, WRAPPED_MESSAGE, WIRE_TYPE_LENGTH_DELIMITED);
-        write_length_delimited(&mut buf, entity_bytes);
-        buf
+    /// One whole entity as a real server returns it: the value as the
+    /// cache stores it, inside `wrappedBytes`.
+    pub(crate) fn stored_entity_bytes(stored_value: &[u8]) -> Vec<u8> {
+        wrapped_scalar_bytes(&QueryValue::Bytes(stored_value.to_vec()))
     }
 
     pub(crate) fn query_response_bytes(
@@ -601,6 +605,23 @@ mod tests {
         assert_eq!(numbers, vec![1, 3, 4, 5, 5, 7]);
     }
 
+    /// What 15.1 and 16.0 send for `FROM t.Product` (ADR 0043): each
+    /// stored value inside `wrappedBytes`. A one-column projection of a
+    /// bytes field looks the same per value, and only the projection
+    /// size tells them apart.
+    #[test]
+    fn a_stored_value_in_wrapped_bytes_is_an_entity_unless_projected() {
+        let stored = crate::protostream::wrap_message("t.Product", b"\x0a\x01x");
+        let results = [test_support::stored_entity_bytes(&stored)];
+        let entity = decode_query_response(&test_support::query_response_bytes(0, &results, 1));
+        assert_eq!(entity.unwrap().rows, vec![QueryRow::Entity(stored.clone())]);
+        let column = decode_query_response(&test_support::query_response_bytes(1, &results, 1));
+        assert_eq!(
+            column.unwrap().rows,
+            vec![QueryRow::Columns(vec![QueryValue::Bytes(stored)])]
+        );
+    }
+
     #[test]
     fn wrapped_scalar_round_trips_every_query_value_variant() {
         let cases = [
@@ -635,7 +656,7 @@ mod tests {
         write_length_delimited(&mut buf, b"entity-bytes");
 
         match decode_wrapped_value(&buf).unwrap() {
-            WrappedValue::Entity(bytes) => assert_eq!(bytes, b"entity-bytes"),
+            WrappedValue::Entity(bytes) => assert_eq!(bytes, buf),
             WrappedValue::Scalar(_) => panic!("expected an entity"),
         }
     }
@@ -649,7 +670,7 @@ mod tests {
         write_length_delimited(&mut buf, b"entity-bytes");
 
         match decode_wrapped_value(&buf).unwrap() {
-            WrappedValue::Entity(bytes) => assert_eq!(bytes, b"entity-bytes"),
+            WrappedValue::Entity(bytes) => assert_eq!(bytes, buf),
             WrappedValue::Scalar(_) => panic!("expected an entity"),
         }
     }
@@ -795,6 +816,7 @@ mod tests {
         write_tag(&mut buf, QUERY_RESPONSE_PROJECTION_SIZE, WIRE_TYPE_VARINT);
         write_int32(&mut buf, 0);
 
+        let mut expected = Vec::new();
         for entity in [b"entity-1".as_slice(), b"entity-2".as_slice()] {
             let mut wrapped = Vec::new();
             write_tag(&mut wrapped, WRAPPED_TYPE_NAME, WIRE_TYPE_LENGTH_DELIMITED);
@@ -804,6 +826,9 @@ mod tests {
 
             write_tag(&mut buf, QUERY_RESPONSE_RESULTS, WIRE_TYPE_LENGTH_DELIMITED);
             write_length_delimited(&mut buf, &wrapped);
+            // A message at the top level keeps its wrapper, so it reads
+            // like an entity returned inside `wrappedBytes`.
+            expected.push(QueryRow::Entity(wrapped));
         }
 
         write_tag(&mut buf, QUERY_RESPONSE_HIT_COUNT, WIRE_TYPE_VARINT);
@@ -812,13 +837,7 @@ mod tests {
         write_varint(&mut buf, 1);
 
         let result = decode_query_response(&buf).unwrap();
-        assert_eq!(
-            result.rows,
-            vec![
-                QueryRow::Entity(b"entity-1".to_vec()),
-                QueryRow::Entity(b"entity-2".to_vec()),
-            ]
-        );
+        assert_eq!(result.rows, expected);
         assert_eq!(result.hit_count, 2);
         assert!(result.hit_count_exact);
     }

@@ -18,6 +18,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
   `wrap_scalar`, `wrap_message`, `wrap_message_with_id` and `unwrap`
   (ADR 0043).
 
+### Fixed
+
+- A query with no projection returns each entity as
+  `QueryRow::Entity`, as documented, with the value as the cache stores
+  it. A real server sends each entity inside `wrappedBytes`, so these
+  rows came back as `QueryRow::Columns` with one `QueryValue::Bytes`,
+  and a typed query did not decode them. The unit tests' fake server
+  sent entities another way, which hid it.
+
 ## [0.12.0] - 2026-12-12
 
 ### Added

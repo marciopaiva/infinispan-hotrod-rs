@@ -37,7 +37,7 @@ mod tests {
     use crate::client::tests::{read_request_opcode, response_header};
     use crate::protobuf_wire::{read_length_delimited, read_tag, WIRE_TYPE_VARINT};
     use crate::query::test_support::{
-        query_response_bytes, wrapped_entity_bytes, wrapped_scalar_bytes,
+        query_response_bytes, stored_entity_bytes, wrapped_scalar_bytes,
     };
     use crate::query::{QueryRow, QueryValue};
     use crate::remote_cache::tests::client_with_seeds;
@@ -57,11 +57,7 @@ mod tests {
             let request_body = read_array(&mut stream).await.unwrap();
             assert!(String::from_utf8_lossy(&request_body).contains("FROM org.example.User"));
 
-            let response = query_response_bytes(
-                0,
-                &[wrapped_entity_bytes("org.example.User", b"entity-bytes")],
-                1,
-            );
+            let response = query_response_bytes(0, &[stored_entity_bytes(b"entity-bytes")], 1);
             let mut resp = response_header(id, 0x20, 0x00);
             write_array(&mut resp, &response);
             stream.write_all(&resp).await.unwrap();
@@ -191,10 +187,7 @@ mod tests {
             assert_eq!(parse_offset_and_max_results(&body), (0, Some(2)));
             let response = query_response_bytes(
                 0,
-                &[
-                    wrapped_entity_bytes("org.example.User", b"one"),
-                    wrapped_entity_bytes("org.example.User", b"two"),
-                ],
+                &[stored_entity_bytes(b"one"), stored_entity_bytes(b"two")],
                 5,
             );
             let mut resp = response_header(id, 0x20, 0x00);
@@ -208,10 +201,7 @@ mod tests {
             assert_eq!(parse_offset_and_max_results(&body), (2, Some(2)));
             let response = query_response_bytes(
                 0,
-                &[
-                    wrapped_entity_bytes("org.example.User", b"three"),
-                    wrapped_entity_bytes("org.example.User", b"four"),
-                ],
+                &[stored_entity_bytes(b"three"), stored_entity_bytes(b"four")],
                 5,
             );
             let mut resp = response_header(id, 0x20, 0x00);
@@ -224,8 +214,7 @@ mod tests {
             assert_eq!(opcode, 0x1F, "expected a Query request");
             let body = read_array(&mut stream).await.unwrap();
             assert_eq!(parse_offset_and_max_results(&body), (4, Some(2)));
-            let response =
-                query_response_bytes(0, &[wrapped_entity_bytes("org.example.User", b"five")], 5);
+            let response = query_response_bytes(0, &[stored_entity_bytes(b"five")], 5);
             let mut resp = response_header(id, 0x20, 0x00);
             write_array(&mut resp, &response);
             stream.write_all(&resp).await.unwrap();
@@ -337,10 +326,7 @@ mod tests {
             assert_eq!(parse_max_results(&body), Some(2));
             let response = query_response_bytes(
                 0,
-                &[
-                    wrapped_entity_bytes("org.example.User", b"one"),
-                    wrapped_entity_bytes("org.example.User", b"two"),
-                ],
+                &[stored_entity_bytes(b"one"), stored_entity_bytes(b"two")],
                 3,
             );
             let mut resp = response_header(id, 0x20, 0x00);
@@ -354,8 +340,7 @@ mod tests {
             assert_eq!(opcode, 0x1F, "expected a Query request");
             let body = read_array(&mut stream).await.unwrap();
             assert_eq!(parse_max_results(&body), Some(1));
-            let response =
-                query_response_bytes(0, &[wrapped_entity_bytes("org.example.User", b"three")], 3);
+            let response = query_response_bytes(0, &[stored_entity_bytes(b"three")], 3);
             let mut resp = response_header(id, 0x20, 0x00);
             write_array(&mut resp, &response);
             stream.write_all(&resp).await.unwrap();
@@ -401,10 +386,7 @@ mod tests {
             let _body = read_array(&mut stream).await.unwrap();
             let response = query_response_bytes(
                 0,
-                &[
-                    wrapped_entity_bytes("org.example.User", b"one"),
-                    wrapped_entity_bytes("org.example.User", b"two"),
-                ],
+                &[stored_entity_bytes(b"one"), stored_entity_bytes(b"two")],
                 2,
             );
             let mut resp = response_header(id, 0x20, 0x00);
