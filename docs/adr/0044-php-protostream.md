@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed on 2026-12-13, as the PHP half of ADR 0043 (#224).
+Accepted on 2026-12-13, as the PHP half of ADR 0043 (#224).
 
 ## Context
 
@@ -54,6 +54,14 @@ Infinispan clients parses `.proto` files at run time.
    extension builds.
 4. **Nothing in the extension; document the format.** Leaves every user
    to encode varints and tags by hand, which is what #224 asked to end.
+5. **Encode messages in the extension from a PHP array and the
+   registered `.proto`**, such as
+   `ProtoStream::encode('shop.Product', ['name' => 'pen', 'price' => 3])`.
+   The user would need no Protobuf library and no code generator. It
+   needs a new runtime dependency in Rust to read `.proto` files at run
+   time (`prost-reflect` or `protox`), and a mapping from PHP's loose
+   types to each field's exact type. No other Infinispan client does
+   it. It can come later, on top of option 1, if users ask.
 
 ## Decision
 
@@ -137,5 +145,5 @@ the extension's own reading of the format.
 * `rows` changes shape for queries with no projection, in a minor
   release with a changelog note. The new shape is the one the guide
   always described.
-* Option 2 can still come later, on top of these helpers, if users ask
-  for it.
+* Options 2 and 5 can still come later, on top of these helpers, if
+  users ask for them.
