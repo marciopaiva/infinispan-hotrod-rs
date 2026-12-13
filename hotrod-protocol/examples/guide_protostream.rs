@@ -58,6 +58,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     // end::cache[]
 
+    // tag::schema-errors[]
+    for error in client.proto_schema_errors().await? {
+        eprintln!("schema not usable: {error}");
+    }
+    // end::schema-errors[]
+    assert!(client.proto_schema_errors().await?.is_empty());
+
     // tag::typed[]
     let books = client.cache("books").typed(
         ProtoStreamMarshaller::<String>::new(),
