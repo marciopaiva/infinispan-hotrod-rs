@@ -3,6 +3,7 @@ Cargo.lock
 /ci/infinispan-tls/generated/
 /ci/infinispan/generated/
 bench/java/target/
+ci/interop/java/target/
 *.so
 *.dll
 *.dylib

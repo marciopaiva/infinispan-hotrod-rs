@@ -52,7 +52,8 @@ use std::sync::Mutex;
 use hotrod_protocol::{
     AdminFlag, CacheConfig, CacheEvent, ClientBuilder, ClientIntelligence, CounterConfiguration,
     CounterType, Error, Expiration, Flags, HotRodClient, HotRodConnection, ListenOptions,
-    NearCacheOptions, QueryValue, RemoteCache, Storage, TlsConfig, Utf8Marshaller, VersionedResult,
+    NearCacheOptions, ProtoStreamMarshaller, QueryRow, QueryValue, RemoteCache, Storage, TlsConfig,
+    TypedQueryRow, Utf8Marshaller, VersionedResult,
 };
 
 /// Larger than any single chunk below, so a roundtrip exercises more
@@ -2985,4 +2986,464 @@ async fn skip_listener_notification_hides_a_write_from_a_listener() {
     listener.close().await.expect("close");
     quiet.remove(hidden).await.expect("cleanup");
     quiet.remove(seen).await.expect("cleanup");
+}
+
+// ---------------------------------------------------------------------
+// ProtoStream (docs/adr/0043-protostream-interop.md)
+// ---------------------------------------------------------------------
+
+/// `interop.Product`, the same message `ci/interop/java` declares.
+#[derive(Clone, PartialEq, prost::Message)]
+struct InteropProduct {
+    #[prost(string, optional, tag = "1")]
+    name: Option<String>,
+    #[prost(int32, optional, tag = "2")]
+    price: Option<i32>,
+}
+hotrod_protocol::proto_message!(InteropProduct, "interop.Product");
+
+/// `interop.Tagged`, with the type id the Java side gives it.
+#[derive(Clone, PartialEq, prost::Message)]
+struct InteropTagged {
+    #[prost(string, optional, tag = "1")]
+    label: Option<String>,
+}
+hotrod_protocol::proto_message!(InteropTagged, "interop.Tagged", id = 100001);
+
+fn interop_product(name: &str, price: i32) -> InteropProduct {
+    InteropProduct {
+        name: Some(name.to_string()),
+        price: Some(price),
+    }
+}
+
+fn interop_tagged(label: &str) -> InteropTagged {
+    InteropTagged {
+        label: Some(label.to_string()),
+    }
+}
+
+/// The schema the Java side generates (`ci/interop/java`), so either
+/// side can register it.
+const INTEROP_SCHEMA: &str = "syntax = \"proto2\";\npackage interop;\n\n/**\n * @TypeId(100001)\n */\nmessage Tagged {\n   optional string label = 1;\n}\n\nmessage Product {\n   optional string name = 1;\n   optional int32 price = 2 [default = 0];\n}\n";
+
+const PROTOSTREAM_CACHE_CONFIG: &str =
+    "<distributed-cache><encoding media-type=\"application/x-protostream\"/></distributed-cache>";
+
+fn strings() -> ProtoStreamMarshaller<String> {
+    ProtoStreamMarshaller::new()
+}
+
+fn products() -> ProtoStreamMarshaller<InteropProduct> {
+    ProtoStreamMarshaller::new()
+}
+
+/// Basic intelligence on a single node, which needs no routing; the
+/// cluster test routes by hash, which is what it checks.
+async fn protostream_client(
+    addrs: &[SocketAddr],
+    intelligence: ClientIntelligence,
+) -> HotRodClient {
+    let client = HotRodClient::builder()
+        .servers(addrs.iter().map(|addr| addr.to_string()))
+        .client_intelligence(intelligence)
+        .scram(
+            env_or("INFINISPAN_USER", "testuser"),
+            env_or("INFINISPAN_PASS", "testpass"),
+        )
+        .connect()
+        .await
+        .expect("connect");
+    client
+        .register_proto_schema("interop.proto", INTEROP_SCHEMA)
+        .await
+        .expect("register schema");
+    client
+}
+
+/// One HTTP/1.0 request to the REST API, so no HTTP client is needed:
+/// HTTP/1.0 gets a plain body, never a chunked one.
+async fn rest(method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn base64(input: &[u8]) -> String {
+        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in input.chunks(3) {
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
+            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    let addr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222");
+    let credentials = format!(
+        "{}:{}",
+        env_or("INFINISPAN_USER", "testuser"),
+        env_or("INFINISPAN_PASS", "testpass")
+    );
+    let mut request = format!(
+        "{method} {path} HTTP/1.0\r\nHost: {addr}\r\nAuthorization: Basic {}\r\nContent-Length: {}\r\n",
+        base64(credentials.as_bytes()),
+        body.len()
+    );
+    for (name, value) in headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
+    request.push_str("\r\n");
+    request.push_str(body);
+
+    let mut stream = tokio::net::TcpStream::connect(&addr)
+        .await
+        .expect("REST connect");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("REST write");
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.expect("REST read");
+    let response = String::from_utf8_lossy(&response).into_owned();
+    let status = response
+        .split(' ')
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .expect("an HTTP status");
+    let body = response
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_string())
+        .unwrap_or_default();
+    (status, body)
+}
+
+/// Entries written through `ProtoStreamMarshaller` are what the server
+/// and every other client expect: a typed query finds them, a projection
+/// reads their fields, and the REST API returns them as JSON with their
+/// type. The other way round, an entry written as JSON through REST
+/// reads back through the marshaller.
+#[tokio::test]
+#[ignore]
+async fn protostream_entries_are_queryable_and_shared_with_rest() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let client = protostream_client(&[addr], ClientIntelligence::Basic).await;
+    let name = "protostream-test";
+    let _ = client.administration().remove_cache(name).await;
+    client
+        .administration()
+        .create_cache(
+            name,
+            CacheConfig::Definition(PROTOSTREAM_CACHE_CONFIG.into()),
+        )
+        .await
+        .expect("create a protostream cache");
+
+    let cache = client.cache(name).typed(strings(), products());
+    for (key, value) in [
+        ("p1", interop_product("pen", 3)),
+        ("p2", interop_product("ação 東京", 30)),
+        ("p3", interop_product("", 0)),
+    ] {
+        cache
+            .put(
+                &key.to_string(),
+                &value,
+                Expiration::Default,
+                Expiration::Default,
+            )
+            .await
+            .expect("put");
+    }
+    assert_eq!(
+        cache.get(&"p2".to_string()).await.expect("get"),
+        Some(interop_product("ação 東京", 30))
+    );
+    let tagged = client
+        .cache(name)
+        .typed(strings(), ProtoStreamMarshaller::<InteropTagged>::new());
+    tagged
+        .put(
+            &"t1".to_string(),
+            &interop_tagged("by-id"),
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await
+        .expect("put tagged");
+    assert_eq!(
+        tagged.get(&"t1".to_string()).await.expect("get tagged"),
+        Some(interop_tagged("by-id"))
+    );
+
+    // A typed query decodes whole entities.
+    let result = cache
+        .query("FROM interop.Product WHERE price > :min ORDER BY price")
+        .param("min", QueryValue::Int32(1))
+        .execute()
+        .await
+        .expect("query");
+    assert_eq!(
+        result.rows,
+        vec![
+            TypedQueryRow::Entity(interop_product("pen", 3)),
+            TypedQueryRow::Entity(interop_product("ação 東京", 30)),
+        ]
+    );
+    assert_eq!(result.hit_count, 2);
+
+    // A projection reads the fields the server parsed.
+    let projected = client
+        .cache(name)
+        .query("SELECT name, price FROM interop.Product WHERE price = 30")
+        .execute()
+        .await
+        .expect("projection");
+    assert_eq!(
+        projected.rows,
+        vec![QueryRow::Columns(vec![
+            QueryValue::String("ação 東京".into()),
+            QueryValue::Int32(30)
+        ])]
+    );
+
+    // REST reads what this client wrote, by the same text key.
+    let path = format!("/rest/v2/caches/{name}/p1");
+    let json = [
+        ("Accept", "application/json"),
+        ("Key-Content-Type", "text/plain"),
+    ];
+    let (status, body) = rest("GET", &path, &json, "").await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"_type\":\"interop.Product\""), "{body}");
+    assert!(body.contains("\"name\":\"pen\""), "{body}");
+    let (status, body) = rest("GET", &format!("/rest/v2/caches/{name}/t1"), &json, "").await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"_type\":\"interop.Tagged\""), "{body}");
+
+    // And this client reads what REST wrote as JSON.
+    let (status, body) = rest(
+        "PUT",
+        &format!("/rest/v2/caches/{name}/from-rest"),
+        &[
+            ("Content-Type", "application/json"),
+            ("Key-Content-Type", "text/plain"),
+        ],
+        "{\"_type\":\"interop.Product\",\"name\":\"from-rest\",\"price\":5}",
+    )
+    .await;
+    assert!(status == 204 || status == 200, "{status} {body}");
+    assert_eq!(
+        cache.get(&"from-rest".to_string()).await.expect("get"),
+        Some(interop_product("from-rest", 5))
+    );
+
+    client
+        .administration()
+        .remove_cache(name)
+        .await
+        .expect("remove cache");
+}
+
+/// Wrapped keys are hashed and routed to their owners like any key,
+/// and a query sees entries from every node of a distributed cache.
+#[tokio::test]
+#[ignore]
+async fn cluster_protostream_entries_are_routed_and_queried_across_nodes() {
+    let _guard = lock_live_server();
+    let seeds = cluster_seed_addrs();
+    let client = protostream_client(&seeds, ClientIntelligence::HashDistributionAware).await;
+    let name = "protostream-cluster";
+    let _ = client.administration().remove_cache(name).await;
+    client
+        .administration()
+        .create_cache(
+            name,
+            CacheConfig::Definition(PROTOSTREAM_CACHE_CONFIG.into()),
+        )
+        .await
+        .expect("create a protostream cache");
+
+    let by_string = client.cache(name).typed(strings(), products());
+    let by_int = client
+        .cache(name)
+        .typed(ProtoStreamMarshaller::<i32>::new(), products());
+    for i in 0..50 {
+        by_string
+            .put(
+                &format!("s{i}"),
+                &interop_product(&format!("s{i}"), i),
+                Expiration::Default,
+                Expiration::Default,
+            )
+            .await
+            .expect("put by string");
+        by_int
+            .put(
+                &i,
+                &interop_product(&format!("i{i}"), 100 + i),
+                Expiration::Default,
+                Expiration::Default,
+            )
+            .await
+            .expect("put by int");
+    }
+
+    // Read back through a client that only knows the second node.
+    let other = protostream_client(&seeds[1..], ClientIntelligence::HashDistributionAware).await;
+    let other_by_string = other.cache(name).typed(strings(), products());
+    let other_by_int = other
+        .cache(name)
+        .typed(ProtoStreamMarshaller::<i32>::new(), products());
+    for i in 0..50 {
+        assert_eq!(
+            other_by_string.get(&format!("s{i}")).await.expect("get"),
+            Some(interop_product(&format!("s{i}"), i))
+        );
+        assert_eq!(
+            other_by_int.get(&i).await.expect("get"),
+            Some(interop_product(&format!("i{i}"), 100 + i))
+        );
+    }
+
+    let result = by_string
+        .query("FROM interop.Product")
+        .max_results(1000)
+        .execute()
+        .await
+        .expect("query");
+    assert_eq!(result.rows.len(), 100);
+    assert_eq!(result.hit_count, 100);
+
+    client
+        .administration()
+        .remove_cache(name)
+        .await
+        .expect("remove cache");
+}
+
+/// Run after `ci/interop/java` `write`: reads and queries what the Java
+/// client wrote (`Main.JAVA_ENTRIES`).
+#[tokio::test]
+#[ignore]
+async fn interop_reads_and_queries_what_the_java_client_wrote() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let client = protostream_client(&[addr], ClientIntelligence::Basic).await;
+    let cache = client.cache("interop");
+
+    assert_eq!(
+        cache
+            .typed(strings(), products())
+            .get(&"java-product".to_string())
+            .await
+            .expect("get"),
+        Some(interop_product("from-java", 11))
+    );
+    assert_eq!(
+        cache
+            .typed(ProtoStreamMarshaller::<i32>::new(), products())
+            .get(&42)
+            .await
+            .expect("get by Integer key"),
+        Some(interop_product("java-int-key", 12))
+    );
+    assert_eq!(
+        cache
+            .typed(ProtoStreamMarshaller::<i64>::new(), products())
+            .get(&4_200_000_000)
+            .await
+            .expect("get by Long key"),
+        Some(interop_product("java-long-key", 13))
+    );
+    assert_eq!(
+        cache
+            .typed(strings(), ProtoStreamMarshaller::<InteropTagged>::new())
+            .get(&"java-tagged".to_string())
+            .await
+            .expect("get a type written by id"),
+        Some(interop_tagged("java-type-id"))
+    );
+    // The same key as another type is not the same entry.
+    assert_eq!(
+        cache
+            .typed(ProtoStreamMarshaller::<i64>::new(), products())
+            .get(&42)
+            .await
+            .expect("get"),
+        None
+    );
+
+    let result = cache
+        .typed(strings(), products())
+        .query("FROM interop.Product WHERE name LIKE 'java-%' OR name = 'from-java' ORDER BY price")
+        .execute()
+        .await
+        .expect("query");
+    assert_eq!(
+        result.rows,
+        vec![
+            TypedQueryRow::Entity(interop_product("from-java", 11)),
+            TypedQueryRow::Entity(interop_product("java-int-key", 12)),
+            TypedQueryRow::Entity(interop_product("java-long-key", 13)),
+        ]
+    );
+}
+
+/// Run before `ci/interop/java` `read`: writes what the Java client
+/// reads and queries (`Main.RUST_ENTRIES`).
+#[tokio::test]
+#[ignore]
+async fn interop_writes_what_the_java_client_reads() {
+    let _guard = lock_live_server();
+    let addr: SocketAddr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222")
+        .parse()
+        .expect("valid socket address");
+    let client = protostream_client(&[addr], ClientIntelligence::Basic).await;
+    let cache = client.cache("interop");
+    let (d, e) = (Expiration::Default, Expiration::Default);
+
+    cache
+        .typed(strings(), products())
+        .put(
+            &"rust-product".to_string(),
+            &interop_product("from-rust", 21),
+            d,
+            e,
+        )
+        .await
+        .expect("put");
+    cache
+        .typed(ProtoStreamMarshaller::<i32>::new(), products())
+        .put(&43, &interop_product("rust-int-key", 22), d, e)
+        .await
+        .expect("put by Integer key");
+    cache
+        .typed(ProtoStreamMarshaller::<i64>::new(), products())
+        .put(&4_300_000_000, &interop_product("rust-long-key", 23), d, e)
+        .await
+        .expect("put by Long key");
+    cache
+        .typed(strings(), ProtoStreamMarshaller::<InteropTagged>::new())
+        .put(
+            &"rust-tagged".to_string(),
+            &interop_tagged("rust-type-id"),
+            d,
+            e,
+        )
+        .await
+        .expect("put a type with an id");
 }

@@ -41,7 +41,7 @@ jobs:
         # runs on every push and PR too, as the live-test job in ci.yml;
         # running it again here is a release-time confidence check
         # against a freshly started server, not the only place it runs.
-        run: cargo test --test live_server -- --ignored --skip cluster_ --skip tls_ --skip multicluster_
+        run: cargo test --test live_server -- --ignored --skip cluster_ --skip tls_ --skip multicluster_ --skip interop_
         env:
           INFINISPAN_ADDR: 127.0.0.1:11222
           INFINISPAN_USER: testuser
