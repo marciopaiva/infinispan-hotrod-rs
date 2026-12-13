@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed on 2026-12-13 (#224).
+Accepted on 2026-12-13 (#224), with the testing below required before
+any release.
 
 ## Context
 
@@ -127,6 +128,40 @@ Option 2 can follow later, behind its own decision, if users ask for it.
    (`wrapMessage`, `wrapString`, `unwrap`), so a PHP user serializes with
    `google/protobuf` and wraps with the extension. It widens what the
    extension exposes to PHP, so it needs its own approval.
+
+## Testing
+
+The point of this work is that other clients read what this one writes,
+so the tests check against them, not against this crate's own reading
+of the format.
+
+1. **Byte vectors from Java.** The unit tests compare the encoding of
+   every scalar and of a named message with bytes the Java ProtoStream
+   library produced, kept as constants with the Java code that made
+   them. Decoding the same bytes must give the values back.
+2. **Round trips and malformed input.** Every scalar at its edges
+   (empty, zero, negative, the minimum and maximum, non-ASCII text),
+   and a fuzz target for `unwrap` in `fuzz/`: no panic, and an error,
+   never a wrong value, for truncated or contradictory input.
+3. **The Java client itself**, in a new `interop` CI job: a small Maven
+   project under `ci/interop/` with the official Java client and its
+   ProtoStream marshaller. Java writes entries with `String`, `Integer`
+   and `Long` keys, and messages with and without a `@TypeId`; the Rust
+   side reads them through `ProtoStreamMarshaller` and finds them by
+   query. Then the other way round: Rust writes and Java reads and
+   queries. Live tests for this job start with `interop_`.
+4. **The REST API**, in the single-node job: entries written through
+   `ProtoStreamMarshaller` read back as JSON with their `_type`, and
+   entries written as JSON through REST read back through the
+   marshaller.
+5. **A cluster**, in the `cluster_` job: wrapped keys hash to their
+   owners like any key, so writes, reads and queries are checked on a
+   distributed cache across nodes.
+6. **Every supported server**: the live tests run on Infinispan 15.0 to
+   16.3, as every live test does, and the `interop` job on the oldest
+   and newest of them.
+7. **Before a release**, the guide's new example runs in CI like the
+   others (`guide-examples`).
 
 ## Consequences
 
