@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-13
+
 ### Added
 
 - `HotRodClient::proto_schema_errors` lists every registered schema

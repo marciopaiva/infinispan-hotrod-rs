@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
 ### Added
 
 - `Cache::continuousQuery` registers an Ickle query that the server
@@ -21,6 +23,12 @@ published as prebuilt binaries in
 - `Client::protoSchemaErrors` lists each registered schema file the
   server could not use, with its reason. `registerProtoSchema`
   succeeds for such a file, since the server stores it anyway.
+
+### Fixed
+
+- `ProtoStream::unwrap` on input cut short in a varint says
+  `truncated varint`, instead of speaking of a run of more than 10
+  bytes.
 
 ## [0.9.0] - 2026-12-13
 
