@@ -1,5 +1,7 @@
-//! SCRAM-SHA-512 SASL mechanism (RFC 5802, generalized from SHA-1 to
-//! SHA-512, no channel binding).
+//! The SCRAM-SHA-256 (RFC 7677) and SCRAM-SHA-512 SASL mechanisms: the
+//! RFC 5802 exchange with a stronger hash and no channel binding. The two
+//! differ only in the hash, so one state machine serves both
+//! (`docs/adr/0047-scram-sha-256-and-external.md`).
 //!
 //! The exchange has three messages: client-first, server-first (carrying
 //! the salt and iteration count), and client-final (carrying the proof).
@@ -22,12 +24,66 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use hmac::{Hmac, KeyInit, Mac};
 use pbkdf2::pbkdf2_hmac;
 use rand::RngCore;
-use sha2::{Digest, Sha512};
+use sha2::{Digest, Sha256, Sha512};
 
 use crate::error::{Error, Result};
 use crate::sasl::SaslMechanism;
 
-type HmacSha512 = Hmac<Sha512>;
+/// The hash a SCRAM exchange runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScramHash {
+    Sha256,
+    Sha512,
+}
+
+impl ScramHash {
+    fn mechanism_name(self) -> &'static str {
+        match self {
+            ScramHash::Sha256 => "SCRAM-SHA-256",
+            ScramHash::Sha512 => "SCRAM-SHA-512",
+        }
+    }
+
+    /// RFC 5802's `Hi`: PBKDF2 with one block of output.
+    fn salted_password(self, password: &[u8], salt: &[u8], iterations: u32) -> Vec<u8> {
+        match self {
+            ScramHash::Sha256 => {
+                let mut out = [0u8; 32];
+                pbkdf2_hmac::<Sha256>(password, salt, iterations, &mut out);
+                out.to_vec()
+            }
+            ScramHash::Sha512 => {
+                let mut out = [0u8; 64];
+                pbkdf2_hmac::<Sha512>(password, salt, iterations, &mut out);
+                out.to_vec()
+            }
+        }
+    }
+
+    fn digest(self, data: &[u8]) -> Vec<u8> {
+        match self {
+            ScramHash::Sha256 => Sha256::digest(data).to_vec(),
+            ScramHash::Sha512 => Sha512::digest(data).to_vec(),
+        }
+    }
+
+    fn hmac(self, key: &[u8], data: &[u8]) -> Vec<u8> {
+        match self {
+            ScramHash::Sha256 => {
+                let mut mac =
+                    Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts a key of any length");
+                mac.update(data);
+                mac.finalize().into_bytes().to_vec()
+            }
+            ScramHash::Sha512 => {
+                let mut mac =
+                    Hmac::<Sha512>::new_from_slice(key).expect("HMAC accepts a key of any length");
+                mac.update(data);
+                mac.finalize().into_bytes().to_vec()
+            }
+        }
+    }
+}
 
 /// Safety ceiling on the server-first-message's `i=` iteration count,
 /// checked before it is ever passed to `pbkdf2_hmac`. Not a protocol
@@ -43,19 +99,21 @@ type HmacSha512 = Hmac<Sha512>;
 /// server-declared count elsewhere.
 const MAX_SCRAM_ITERATIONS: u32 = 1_000_000;
 
-pub(crate) struct ScramSha512Mechanism {
+pub(crate) struct ScramMechanism {
+    hash: ScramHash,
     password: String,
     client_nonce: String,
     client_first_message_bare: String,
     expected_server_signature: Option<Vec<u8>>,
 }
 
-impl ScramSha512Mechanism {
-    pub(crate) fn new(authcid: &str, password: &str) -> Self {
+impl ScramMechanism {
+    pub(crate) fn new(hash: ScramHash, authcid: &str, password: &str) -> Self {
         let client_nonce = generate_nonce();
         let client_first_message_bare =
             format!("n={},r={}", escape_username(authcid), client_nonce);
         Self {
+            hash,
             password: password.to_string(),
             client_nonce,
             client_first_message_bare,
@@ -85,9 +143,9 @@ impl ScramSha512Mechanism {
     }
 }
 
-impl SaslMechanism for ScramSha512Mechanism {
+impl SaslMechanism for ScramMechanism {
     fn name(&self) -> &'static str {
-        "SCRAM-SHA-512"
+        self.hash.mechanism_name()
     }
 
     fn respond(&mut self, challenge: Option<&[u8]>) -> Result<Option<Vec<u8>>> {
@@ -128,22 +186,18 @@ impl SaslMechanism for ScramSha512Mechanism {
         })?;
         if iterations > MAX_SCRAM_ITERATIONS {
             return Err(Error::DeclaredLengthTooLarge {
-                what: "a SCRAM-SHA-512 iteration count",
+                what: "a SCRAM iteration count",
                 declared: iterations,
                 max: MAX_SCRAM_ITERATIONS,
             });
         }
 
-        let mut salted_password = [0u8; 64];
-        pbkdf2_hmac::<Sha512>(
-            self.password.as_bytes(),
-            &salt,
-            iterations,
-            &mut salted_password,
-        );
+        let salted_password =
+            self.hash
+                .salted_password(self.password.as_bytes(), &salt, iterations);
 
-        let client_key = hmac_sha512(&salted_password, b"Client Key");
-        let stored_key = Sha512::digest(&client_key);
+        let client_key = self.hash.hmac(&salted_password, b"Client Key");
+        let stored_key = self.hash.digest(&client_key);
 
         let client_final_message_without_proof =
             format!("c={},r={}", STANDARD.encode("n,,"), server_nonce);
@@ -154,15 +208,15 @@ impl SaslMechanism for ScramSha512Mechanism {
             client_final_message_without_proof
         );
 
-        let client_signature = hmac_sha512(&stored_key, auth_message.as_bytes());
+        let client_signature = self.hash.hmac(&stored_key, auth_message.as_bytes());
         let client_proof: Vec<u8> = client_key
             .iter()
             .zip(client_signature.iter())
             .map(|(a, b)| a ^ b)
             .collect();
 
-        let server_key = hmac_sha512(&salted_password, b"Server Key");
-        self.expected_server_signature = Some(hmac_sha512(&server_key, auth_message.as_bytes()));
+        let server_key = self.hash.hmac(&salted_password, b"Server Key");
+        self.expected_server_signature = Some(self.hash.hmac(&server_key, auth_message.as_bytes()));
 
         Ok(Some(
             format!(
@@ -179,12 +233,6 @@ impl SaslMechanism for ScramSha512Mechanism {
         // flag instead of sending it as a further non-final challenge.
         self.verify_server_signature(final_bytes)
     }
-}
-
-fn hmac_sha512(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut mac = HmacSha512::new_from_slice(key).expect("HMAC accepts a key of any length");
-    mac.update(data);
-    mac.finalize().into_bytes().to_vec()
 }
 
 fn generate_nonce() -> String {
@@ -240,7 +288,7 @@ mod tests {
 
     #[test]
     fn client_first_message_carries_bare_message_after_gs2_header() {
-        let mut mechanism = ScramSha512Mechanism::new("alice", "s3cr3t");
+        let mut mechanism = ScramMechanism::new(ScramHash::Sha512, "alice", "s3cr3t");
         let message = mechanism.respond(None).unwrap().unwrap();
         let message = String::from_utf8(message).unwrap();
         assert_eq!(
@@ -252,7 +300,7 @@ mod tests {
 
     #[test]
     fn rejects_server_nonce_that_does_not_extend_client_nonce() {
-        let mut mechanism = ScramSha512Mechanism::new("alice", "s3cr3t");
+        let mut mechanism = ScramMechanism::new(ScramHash::Sha512, "alice", "s3cr3t");
         mechanism.respond(None).unwrap();
         let challenge = b"r=not-the-client-nonce,s=c2FsdA==,i=4096";
         let err = mechanism.respond(Some(challenge)).unwrap_err();
@@ -266,7 +314,7 @@ mod tests {
     /// not run for real.
     #[test]
     fn rejects_an_iteration_count_over_the_safety_limit() {
-        let mut mechanism = ScramSha512Mechanism::new("alice", "s3cr3t");
+        let mut mechanism = ScramMechanism::new(ScramHash::Sha512, "alice", "s3cr3t");
         mechanism.respond(None).unwrap();
         let challenge = format!(
             "r={}fake-server-nonce,s=c2FsdA==,i={}",
@@ -298,7 +346,7 @@ mod tests {
         let expected_client_final: &[u8] = br#"c=biws,r=u{KSK:?h^0_Fv!+0&a8QZz=r9mam<S(&F5*Q~qr^R|aNN~P>5HXB1V`L3yPAj)CbipC'<T_v}HQ-,p=0qmuMd9EM5rhtcjaQ0xXw6Dkf72dyg5OYfQiZn8c55SZ0GYD0EaHDJNzvE7w9wYklTOzb9eiHcBiWzBJxYQ59Q=="#;
         let server_final_message: &[u8] = br#"v=cYD+i7GYtue7LfEgLHSWdvlMJq15c5p0kHb4n9lmgMNObhS51YN0bjPJitAnH+dbWWVIT8kJG5Hn10jewNMMYQ=="#;
 
-        let mut mechanism = ScramSha512Mechanism::new("testuser", "testpass");
+        let mut mechanism = ScramMechanism::new(ScramHash::Sha512, "testuser", "testpass");
         mechanism.client_nonce = client_nonce.to_string();
         mechanism.client_first_message_bare = format!("n=testuser,r={client_nonce}");
 
@@ -314,17 +362,45 @@ mod tests {
             .is_none());
     }
 
+    /// The example exchange of RFC 7677 section 3, with its client nonce in
+    /// place of the random one.
+    #[test]
+    fn matches_the_rfc_7677_scram_sha_256_exchange() {
+        let client_nonce = "rOprNGfwEbeRWgbNEkqO";
+        let server_first_message: &[u8] = b"r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096";
+        let expected_client_final: &[u8] = b"c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=";
+        let server_final_message: &[u8] = b"v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=";
+
+        let mut mechanism = ScramMechanism::new(ScramHash::Sha256, "user", "pencil");
+        assert_eq!(mechanism.name(), "SCRAM-SHA-256");
+        mechanism.client_nonce = client_nonce.to_string();
+        mechanism.client_first_message_bare = format!("n=user,r={client_nonce}");
+
+        let client_final = mechanism
+            .respond(Some(server_first_message))
+            .unwrap()
+            .unwrap();
+        assert_eq!(client_final, expected_client_final);
+
+        assert!(mechanism
+            .respond(Some(server_final_message))
+            .unwrap()
+            .is_none());
+    }
+
     #[test]
     fn detects_forged_server_signature() {
-        let mut mechanism = ScramSha512Mechanism::new("alice", "s3cr3t");
-        mechanism.respond(None).unwrap();
-        let server_nonce = format!("{}serversuffix", mechanism.client_nonce);
-        let challenge = format!("r={server_nonce},s=c2FsdA==,i=4096");
-        mechanism.respond(Some(challenge.as_bytes())).unwrap();
+        for hash in [ScramHash::Sha256, ScramHash::Sha512] {
+            let mut mechanism = ScramMechanism::new(hash, "alice", "s3cr3t");
+            mechanism.respond(None).unwrap();
+            let server_nonce = format!("{}serversuffix", mechanism.client_nonce);
+            let challenge = format!("r={server_nonce},s=c2FsdA==,i=4096");
+            mechanism.respond(Some(challenge.as_bytes())).unwrap();
 
-        let err = mechanism
-            .respond(Some(b"v=bm90dGhlcmlnaHRzaWduYXR1cmU="))
-            .unwrap_err();
-        assert!(matches!(err, Error::ScramServerVerificationFailed));
+            let err = mechanism
+                .respond(Some(b"v=bm90dGhlcmlnaHRzaWduYXR1cmU="))
+                .unwrap_err();
+            assert!(matches!(err, Error::ScramServerVerificationFailed));
+        }
     }
 }

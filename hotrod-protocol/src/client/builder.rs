@@ -138,6 +138,28 @@ impl ClientBuilder {
         self
     }
 
+    /// Authenticates with SASL SCRAM-SHA-256, for a server that does not
+    /// offer SCRAM-SHA-512. Prefer [`scram`](Self::scram) when it does.
+    pub fn scram_sha256(
+        mut self,
+        username: impl Into<String>,
+        password: impl Into<String>,
+    ) -> Self {
+        self.auth = Some(AuthMethod::ScramSha256 {
+            authcid: username.into(),
+            password: password.into(),
+        });
+        self
+    }
+
+    /// Authenticates with SASL EXTERNAL: the server takes the user from
+    /// the client certificate in [`tls`](Self::tls)'s `client_identity`.
+    /// `connect` fails with `Error::InvalidTlsMaterial` without one.
+    pub fn external(mut self) -> Self {
+        self.auth = Some(AuthMethod::External);
+        self
+    }
+
     /// Authenticates with SASL DIGEST-SHA-256.
     pub fn digest(mut self, username: impl Into<String>, password: impl Into<String>) -> Self {
         self.auth = Some(AuthMethod::Digest {
@@ -166,6 +188,9 @@ impl ClientBuilder {
     /// resolve, and otherwise with whatever `connect` or the SASL
     /// exchange fails with.
     pub async fn connect(self) -> Result<HotRodClient> {
+        if let Some(method) = &self.auth {
+            method.check_tls(self.tls.as_ref())?;
+        }
         let seeds = resolve(&self.servers).await?;
         let client =
             HotRodClient::connect_with(&seeds, self.timeout, self.tls, self.intelligence).await?;
@@ -186,6 +211,8 @@ impl std::fmt::Debug for ClientBuilder {
         let mechanism = self.auth.as_ref().map(|method| match method {
             AuthMethod::Plain { .. } => "PLAIN",
             AuthMethod::Scram { .. } => "SCRAM-SHA-512",
+            AuthMethod::ScramSha256 { .. } => "SCRAM-SHA-256",
+            AuthMethod::External => "EXTERNAL",
             AuthMethod::Digest { .. } => "DIGEST-SHA-256",
             AuthMethod::OAuthBearer { .. } => "OAUTHBEARER",
         });
@@ -297,6 +324,26 @@ mod tests {
                 assert!(err.to_string().contains("no-such-host.invalid"), "{err}")
             }
             other => panic!("expected Error::Io, got {other:?}"),
+        }
+    }
+
+    /// No server is listening: the missing certificate is reported before
+    /// the builder dials or even resolves one.
+    #[tokio::test]
+    async fn external_without_a_client_certificate_fails_before_dialing() {
+        let tls = TlsConfig {
+            server_name: "cache".to_string(),
+            ca_certificate: None,
+            client_identity: None,
+        };
+        let plain = HotRodClient::builder().server("no-such-host.invalid:11222");
+        for builder in [plain.clone(), plain.tls(tls)] {
+            match builder.external().connect().await {
+                Err(Error::InvalidTlsMaterial(message)) => {
+                    assert!(message.contains("client_identity"), "{message}")
+                }
+                other => panic!("expected InvalidTlsMaterial, got {other:?}"),
+            }
         }
     }
 

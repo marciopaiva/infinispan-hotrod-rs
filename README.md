@@ -123,7 +123,7 @@ use, and whether the PHP extension exposes it.
 | Bulk operations (getAll, putAll) | Yes | Yes | Yes | Yes (`getMultiple`, `putMultiple`) |
 | containsKey, ping, size, clear, stats | Yes | Yes | Yes | Yes |
 | Full entry metadata (creation, last used, lifespan, max idle) | Yes | Yes | No (fake-server tests only so far) | Yes (`getWithMetadata`) |
-| Authentication: PLAIN, SCRAM-SHA-512, DIGEST-SHA-256, OAUTHBEARER | Yes | Yes | Partial (PLAIN, SCRAM-SHA-512 and DIGEST-SHA-256 are; OAUTHBEARER has no OAuth provider in the CI fixture yet, so it is fake-server tested only) | Yes (`sasl_mechanism` and `oauth_token` options; the live tests use SCRAM-SHA-512 only) |
+| Authentication: PLAIN, SCRAM-SHA-256, SCRAM-SHA-512, DIGEST-SHA-256, EXTERNAL, OAUTHBEARER | Yes | Yes (ADR 0047 for SCRAM-SHA-256 and EXTERNAL) | Partial (all but OAUTHBEARER are; OAUTHBEARER has no OAuth provider in the CI fixture yet, so it is fake-server tested only) | Yes (`sasl_mechanism` and `oauth_token` options, and EXTERNAL through the `uri` option; the live tests use the two SCRAM mechanisms only) |
 | Authentication: GSSAPI | Yes | No ([#9](https://github.com/marciopaiva/infinispan-hotrod-rs/issues/9)) | n/a | No |
 | TLS and mutual TLS | Yes | Yes | Yes | Yes (`tls` option) |
 | Request flags (`withFlags`: skip cache load, indexing, listener notification) | Yes | Yes (`RemoteCache::with_flags`, ADR 0038; `PEEK` not yet) | Partial (`SKIP_LISTENER_NOTIFICATION` is; the CI cache has no store or index, so `SKIP_CACHE_LOAD` is only shown to be accepted and `SKIP_INDEXING` is fake-server tested only) | No |

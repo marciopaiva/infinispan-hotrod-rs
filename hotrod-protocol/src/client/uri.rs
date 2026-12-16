@@ -21,6 +21,8 @@ const DEFAULT_PORT: u16 = 11222;
 enum Mechanism {
     Plain,
     Scram,
+    ScramSha256,
+    External,
     Digest,
     OAuthBearer,
 }
@@ -92,7 +94,7 @@ impl ClientBuilder {
     ///
     /// | Key | Meaning |
     /// | --- | --- |
-    /// | `sasl_mechanism` | `PLAIN`, `SCRAM-SHA-512`, `DIGEST-SHA-256` or `OAUTHBEARER` |
+    /// | `sasl_mechanism` | `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `DIGEST-SHA-256`, `OAUTHBEARER` or `EXTERNAL`, which needs `client_cert` |
     /// | `token` | the OAUTHBEARER token, given instead of a user name |
     /// | `socket_timeout`, `connect_timeout` | the timeout, in milliseconds |
     /// | `max_retries` | how often a failed operation is retried |
@@ -146,6 +148,10 @@ impl ClientBuilder {
             (Some(Mechanism::Scram), Some(user), Some(password), None) => {
                 builder.scram(user, password)
             }
+            (Some(Mechanism::ScramSha256), Some(user), Some(password), None) => {
+                builder.scram_sha256(user, password)
+            }
+            (Some(Mechanism::External), None, None, None) => builder.external(),
             (Some(Mechanism::Digest), Some(user), Some(password), None) => {
                 builder.digest(user, password)
             }
@@ -275,12 +281,14 @@ fn apply(parsed: &mut ParsedUri, canonical: &str, key: &str, value: String) -> R
             parsed.mechanism = Some(match value.to_ascii_uppercase().as_str() {
                 "PLAIN" => Mechanism::Plain,
                 "SCRAM-SHA-512" => Mechanism::Scram,
+                "SCRAM-SHA-256" => Mechanism::ScramSha256,
+                "EXTERNAL" => Mechanism::External,
                 "DIGEST-SHA-256" => Mechanism::Digest,
                 "OAUTHBEARER" => Mechanism::OAuthBearer,
                 _ => {
                     return Err(invalid(format!(
-                        "sasl_mechanism `{value}` is not one of PLAIN, SCRAM-SHA-512, \
-                         DIGEST-SHA-256 and OAUTHBEARER"
+                        "sasl_mechanism `{value}` is not one of PLAIN, SCRAM-SHA-256, \
+                         SCRAM-SHA-512, DIGEST-SHA-256, OAUTHBEARER and EXTERNAL"
                     )))
                 }
             });
@@ -357,6 +365,18 @@ fn apply(parsed: &mut ParsedUri, canonical: &str, key: &str, value: String) -> R
 /// TLS settings only on `hotrods`.
 fn check(parsed: &mut ParsedUri) -> Result<()> {
     match (&parsed.username, &parsed.token, parsed.mechanism) {
+        (None, None, Some(Mechanism::External)) => {
+            if parsed.client_cert.is_none() {
+                return Err(invalid(
+                    "EXTERNAL needs a client certificate: give client_cert and client_key",
+                ));
+            }
+        }
+        (_, _, Some(Mechanism::External)) => {
+            return Err(invalid(
+                "EXTERNAL takes its user from the client certificate, not a user name or a token",
+            ));
+        }
         (Some(_), Some(_), _) => {
             return Err(invalid("give a user name or a token, not both"));
         }
@@ -557,6 +577,17 @@ mod tests {
     }
 
     #[test]
+    fn reads_scram_sha_256_and_external() {
+        let scram = parse("hotrod://a:b@cache?sasl_mechanism=scram-sha-256").unwrap();
+        assert_eq!(scram.mechanism, Some(Mechanism::ScramSha256));
+        let external =
+            parse("hotrods://cache?sasl_mechanism=EXTERNAL&client_cert=/c.pem&client_key=/k.pem")
+                .unwrap();
+        assert_eq!(external.mechanism, Some(Mechanism::External));
+        assert_eq!(external.username, None);
+    }
+
+    #[test]
     fn rejects_malformed_uris() {
         for (uri, needle) in [
             ("cache:11222", "starts with"),
@@ -594,6 +625,26 @@ mod tests {
             ("hotrod://cache?sasl_mechanism=GSSAPI", "is not one of"),
             ("hotrod://cache?sasl_mechanism=PLAIN", "needs a user name"),
             ("hotrod://cache?sasl_mechanism=OAUTHBEARER", "needs a token"),
+            (
+                "hotrods://cache?sasl_mechanism=EXTERNAL",
+                "needs a client certificate",
+            ),
+            (
+                "hotrod://cache?sasl_mechanism=EXTERNAL&client_cert=/c&client_key=/k",
+                "hotrods scheme",
+            ),
+            (
+                "hotrods://cache?sasl_mechanism=EXTERNAL&client_cert=/c.pem",
+                "go together",
+            ),
+            (
+                "hotrods://a:b@cache?sasl_mechanism=EXTERNAL&client_cert=/c&client_key=/k",
+                "not a user name",
+            ),
+            (
+                "hotrods://cache?token=t&sasl_mechanism=EXTERNAL&client_cert=/c&client_key=/k",
+                "or a token",
+            ),
             ("hotrod://cache?token=", "token is empty"),
             ("hotrod://a:b@cache?token=t", "not both"),
             (

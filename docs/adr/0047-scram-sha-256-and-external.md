@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed on 2026-12-16.
+Accepted on 2026-12-16.
 
 ## Context
 
@@ -70,8 +70,11 @@ the cause. In a URI, EXTERNAL needs `hotrods`, `client_cert` and
 
 **PHP.** The extension passes a URI to this crate's parser, so both
 mechanisms work in a URI as soon as it is built with the new release. The
-`sasl_mechanism` option also accepts `SCRAM-SHA-256`. It does not accept
-EXTERNAL, because the options array has no client certificate setting.
+`sasl_mechanism` option also accepts `SCRAM-SHA-256`. EXTERNAL is only
+available through the URI for now: `tls.cert_file` and `tls.key_file`
+could carry the certificate, but accepting EXTERNAL without `username`
+and `password` changes the rules of the options array, which is a
+separate decision.
 
 **Tests.** SCRAM-SHA-256 gets the RFC 7677 test vector and a live test on
 the single node fixture. EXTERNAL gets a second server in

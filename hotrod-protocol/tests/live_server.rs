@@ -498,6 +498,40 @@ async fn scram_authenticated_connection_can_put_get_remove() {
     assert!(removed);
 }
 
+/// SCRAM-SHA-256 from the URI, which goes through the builder, the client
+/// and the connection; the wrong password proves that the server checks
+/// the proof (ADR 0047).
+#[tokio::test]
+#[ignore]
+async fn scram_sha_256_authenticates_and_rejects_a_wrong_password() {
+    let _guard = lock_live_server();
+    let addr = env_or("INFINISPAN_ADDR", "127.0.0.1:11222");
+    let user = env_or("INFINISPAN_USER", "testuser");
+    let pass = env_or("INFINISPAN_PASS", "testpass");
+
+    let uri = format!("hotrod://{user}:{pass}@{addr}?sasl_mechanism=SCRAM-SHA-256");
+    let client = ClientBuilder::from_uri(&uri)
+        .expect("a valid URI")
+        .connect()
+        .await
+        .expect("authenticate with SCRAM-SHA-256");
+    let cache = client.cache("");
+    cache
+        .put(
+            b"ci-scram-256-key",
+            b"value",
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await
+        .expect("put");
+    assert!(cache.remove(b"ci-scram-256-key").await.expect("remove"));
+
+    let mut conn = HotRodConnection::connect(&addr, "").await.expect("connect");
+    let wrong = conn.authenticate_scram_sha256(&user, "wrong").await;
+    assert!(matches!(wrong, Err(Error::Server { .. })), "{wrong:?}");
+}
+
 #[tokio::test]
 #[ignore]
 async fn digest_authenticated_connection_can_put_get_remove() {
@@ -588,6 +622,63 @@ async fn tls_scram_authenticated_connection_can_put_get_remove() {
 
     let removed = conn.remove(b"ci-tls-scram-key").await.expect("remove");
     assert!(removed);
+}
+
+/// A URI for the server of `ci/infinispan-tls` that offers only EXTERNAL,
+/// with the client certificate `name` from the fixture.
+fn tls_external_uri(name: &str) -> String {
+    let dir = env_or("INFINISPAN_TLS_CERT_DIR", "../ci/infinispan-tls/generated");
+    format!(
+        "hotrods://{}?sasl_mechanism=EXTERNAL&sni_host=localhost&trust_ca={dir}/ca-cert.pem\
+         &client_cert={dir}/{name}-cert.pem&client_key={dir}/{name}-key.pem",
+        env_or("INFINISPAN_TLS_EXTERNAL_ADDR", "127.0.0.1:21223"),
+    )
+}
+
+/// EXTERNAL: the server takes the user from the client certificate, and
+/// every pooled connection authenticates the same way (ADR 0047).
+#[tokio::test]
+#[ignore]
+async fn tls_external_authenticates_with_the_client_certificate() {
+    let _guard = lock_live_server();
+    let client = ClientBuilder::from_uri(&tls_external_uri("client"))
+        .expect("a valid URI")
+        .connect()
+        .await
+        .expect("authenticate with EXTERNAL");
+    let cache = client.cache("");
+    cache
+        .put(
+            b"ci-tls-external-key",
+            b"value",
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await
+        .expect("put");
+    assert_eq!(
+        cache
+            .get(b"ci-tls-external-key")
+            .await
+            .expect("get")
+            .as_deref(),
+        Some(&b"value"[..])
+    );
+    cache.remove(b"ci-tls-external-key").await.expect("remove");
+}
+
+/// The same CA signed this certificate, but it is not in the server's
+/// trust store.
+#[tokio::test]
+#[ignore]
+async fn tls_external_rejects_a_certificate_the_server_does_not_trust() {
+    let _guard = lock_live_server();
+    let result = ClientBuilder::from_uri(&tls_external_uri("stranger"))
+        .expect("a valid URI")
+        .connect()
+        .await;
+    let err = result.expect_err("an untrusted certificate must not authenticate");
+    println!("rejected with: {err}");
 }
 
 /// `hotrods://` with `trust_ca` and `sni_host`: `from_uri` reads the CA
