@@ -91,6 +91,8 @@ pub(crate) enum Auth {
     },
     /// SASL OAUTHBEARER with a token from an OAuth 2.0 provider.
     OAuthBearer { token: String },
+    /// SASL EXTERNAL: the client certificate is the identity (ADR 0047).
+    External,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -204,7 +206,17 @@ impl Settings {
         let username = optional_string(options, "username")?;
         let password = optional_string(options, "password")?;
         let oauth_token = optional_string(options, "oauth_token")?;
+        let sasl_mechanism = optional_string(options, "sasl_mechanism")?;
+        let external = sasl_mechanism
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case("EXTERNAL"));
         let auth = match (username, password) {
+            (None, None) if external && oauth_token.is_none() => Some(Auth::External),
+            _ if external => {
+                return Err(invalid(
+                    "option `sasl_mechanism`: EXTERNAL takes the user from the client certificate, so it cannot be combined with `username`, `password` or `oauth_token`",
+                ))
+            }
             (None, None) => oauth_token.map(|token| Auth::OAuthBearer { token }),
             _ if oauth_token.is_some() => {
                 return Err(invalid(
@@ -212,11 +224,11 @@ impl Settings {
                 ))
             }
             (Some(username), Some(password)) => {
-                let mechanism = match optional_string(options, "sasl_mechanism")? {
+                let mechanism = match sasl_mechanism {
                     None => Mechanism::ScramSha512,
                     Some(name) => parse_mechanism(&name).ok_or_else(|| {
                         invalid(format!(
-                            "option `sasl_mechanism`: `{name}` is not one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 or DIGEST-SHA-256"
+                            "option `sasl_mechanism`: `{name}` is not one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512, DIGEST-SHA-256 or EXTERNAL"
                         ))
                     })?,
                 };
@@ -246,6 +258,18 @@ impl Settings {
                 None => return Err(invalid("option `tls` must be a bool or an array")),
             },
         };
+
+        let has_client_certificate = tls
+            .as_ref()
+            .is_some_and(|tls| tls.client_identity.is_some())
+            || uri
+                .as_ref()
+                .is_some_and(|source| uri_query_keys(&source.uri).contains(&"client_cert"));
+        if auth == Some(Auth::External) && !has_client_certificate {
+            return Err(invalid(
+                "option `sasl_mechanism`: EXTERNAL needs a client certificate: give `tls.cert_file` and `tls.key_file`",
+            ));
+        }
 
         let uri_sets_timeout = uri.as_ref().is_some_and(|source| {
             uri_query_keys(&source.uri)
@@ -360,6 +384,7 @@ impl Settings {
         }
         builder = match &self.auth {
             None => builder,
+            Some(Auth::External) => builder.external(),
             Some(Auth::OAuthBearer { token }) => builder.oauthbearer(token.clone()),
             Some(Auth::Password {
                 mechanism,

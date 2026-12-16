@@ -64,7 +64,9 @@ impl Client {
     ///   `127.0.0.1:11222`. A host name may resolve to several addresses.
     /// - `username` and `password`, together, to authenticate.
     /// - `sasl_mechanism`: `SCRAM-SHA-512` (default), `SCRAM-SHA-256`,
-    ///   `DIGEST-SHA-256` or `PLAIN`. Use `PLAIN` only with TLS.
+    ///   `DIGEST-SHA-256`, `PLAIN` or `EXTERNAL`. Use `PLAIN` only with TLS.
+    ///   `EXTERNAL` takes the user from the certificate in `tls`, so it
+    ///   needs `cert_file` and `key_file` and no `username`.
     /// - `tls`: `true`, or an array with `server_name`, `ca_file`, and
     ///   `cert_file` with `key_file` for a client certificate. Without
     ///   `ca_file` the system trust store is used.

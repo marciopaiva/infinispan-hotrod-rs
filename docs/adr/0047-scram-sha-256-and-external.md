@@ -70,16 +70,16 @@ the cause. In a URI, EXTERNAL needs `hotrods`, `client_cert` and
 
 **PHP.** The extension passes a URI to this crate's parser, so both
 mechanisms work in a URI as soon as it is built with the new release. The
-`sasl_mechanism` option also accepts `SCRAM-SHA-256`. EXTERNAL is only
-available through the URI for now: `tls.cert_file` and `tls.key_file`
-could carry the certificate, but accepting EXTERNAL without `username`
-and `password` changes the rules of the options array, which is a
-separate decision.
+`sasl_mechanism` option accepts them too. EXTERNAL there needs
+`tls.cert_file` and `tls.key_file`, and refuses `username`, `password`
+and `oauth_token`; each mistake throws `ValueError` before any
+connection.
 
 **Tests.** SCRAM-SHA-256 gets the RFC 7677 test vector and a live test on
 the single node fixture. EXTERNAL gets a second server in
 `ci/infinispan-tls` with a trust store realm, and `tls_` tests for a
-trusted certificate and for one the server does not trust.
+trusted certificate and for one the server does not trust. A PHP script
+runs the same checks in the `php-ext` job.
 
 ## Alternatives considered
 
