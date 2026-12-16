@@ -36,7 +36,7 @@ var_dump(infinispan_process_info()['connects']);
 option `servers` must name at least one server
 option `servers` must contain only strings
 options `username` and `password` must be given together
-option `sasl_mechanism`: `GSSAPI` is not one of PLAIN, SCRAM-SHA-512 or DIGEST-SHA-256
+option `sasl_mechanism`: `GSSAPI` is not one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 or DIGEST-SHA-256
 option `timeout` must be a positive number of seconds
 option `timeout` must be a positive number of seconds
 option `max_retries` must be a non-negative int

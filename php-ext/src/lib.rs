@@ -63,8 +63,8 @@ impl Client {
     /// - `servers`: a `host:port` string or a list of them, default
     ///   `127.0.0.1:11222`. A host name may resolve to several addresses.
     /// - `username` and `password`, together, to authenticate.
-    /// - `sasl_mechanism`: `SCRAM-SHA-512` (default), `DIGEST-SHA-256` or
-    ///   `PLAIN`. Use `PLAIN` only with TLS.
+    /// - `sasl_mechanism`: `SCRAM-SHA-512` (default), `SCRAM-SHA-256`,
+    ///   `DIGEST-SHA-256` or `PLAIN`. Use `PLAIN` only with TLS.
     /// - `tls`: `true`, or an array with `server_name`, `ca_file`, and
     ///   `cert_file` with `key_file` for a client certificate. Without
     ///   `ca_file` the system trust store is used.

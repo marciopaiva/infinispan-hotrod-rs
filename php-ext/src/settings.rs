@@ -96,6 +96,7 @@ pub(crate) enum Auth {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Mechanism {
     Plain,
+    ScramSha256,
     ScramSha512,
     DigestSha256,
 }
@@ -128,6 +129,7 @@ const KNOWN_TLS: &[&str] = &["server_name", "ca_file", "cert_file", "key_file"];
 pub(crate) fn parse_mechanism(name: &str) -> Option<Mechanism> {
     match name.to_ascii_uppercase().as_str() {
         "PLAIN" => Some(Mechanism::Plain),
+        "SCRAM-SHA-256" => Some(Mechanism::ScramSha256),
         "SCRAM-SHA-512" => Some(Mechanism::ScramSha512),
         "DIGEST-SHA-256" => Some(Mechanism::DigestSha256),
         _ => None,
@@ -214,7 +216,7 @@ impl Settings {
                     None => Mechanism::ScramSha512,
                     Some(name) => parse_mechanism(&name).ok_or_else(|| {
                         invalid(format!(
-                            "option `sasl_mechanism`: `{name}` is not one of PLAIN, SCRAM-SHA-512 or DIGEST-SHA-256"
+                            "option `sasl_mechanism`: `{name}` is not one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 or DIGEST-SHA-256"
                         ))
                     })?,
                 };
@@ -367,6 +369,7 @@ impl Settings {
                 let (user, pass) = (username.clone(), password.clone());
                 match mechanism {
                     Mechanism::Plain => builder.plain(user, pass),
+                    Mechanism::ScramSha256 => builder.scram_sha256(user, pass),
                     Mechanism::ScramSha512 => builder.scram(user, pass),
                     Mechanism::DigestSha256 => builder.digest(user, pass),
                 }
@@ -466,6 +469,10 @@ mod tests {
         assert_eq!(
             parse_mechanism("Scram-Sha-512"),
             Some(Mechanism::ScramSha512)
+        );
+        assert_eq!(
+            parse_mechanism("scram-sha-256"),
+            Some(Mechanism::ScramSha256)
         );
         assert_eq!(
             parse_mechanism("DIGEST-SHA-256"),

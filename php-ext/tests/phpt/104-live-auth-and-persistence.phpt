@@ -10,6 +10,14 @@ try {
 } catch (Infinispan\AuthenticationException $e) {
     echo get_class($e), "\n";
 }
+try {
+    live_client(['password' => 'wrong-password', 'sasl_mechanism' => 'SCRAM-SHA-256']);
+} catch (Infinispan\AuthenticationException $e) {
+    echo get_class($e), " with SCRAM-SHA-256\n";
+}
+$scram256 = live_client(['sasl_mechanism' => 'SCRAM-SHA-256'])->cache('default');
+$scram256->put('php-scram-256', 'two');
+var_dump($scram256->remove('php-scram-256'));
 $before = infinispan_process_info()['connects'];
 $a = live_client();
 $b = live_client();
@@ -20,6 +28,8 @@ var_dump(infinispan_process_info()['runtime_pid'] === getmypid());
 ?>
 --EXPECT--
 Infinispan\AuthenticationException
+Infinispan\AuthenticationException with SCRAM-SHA-256
+bool(true)
 string(3) "one"
 int(1)
 bool(true)

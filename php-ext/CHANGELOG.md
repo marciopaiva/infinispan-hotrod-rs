@@ -9,6 +9,12 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Added
+
+- The `sasl_mechanism` option accepts `SCRAM-SHA-256`, and a URI in the
+  `uri` option accepts `SCRAM-SHA-256` and `EXTERNAL`, which
+  authenticates with the TLS client certificate (ADR 0047).
+
 ## [0.10.0] - 2026-12-13
 
 ### Added
