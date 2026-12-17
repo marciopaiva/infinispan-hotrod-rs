@@ -2,8 +2,8 @@
 //!
 //! `HotRodConnection` (phase 1, see
 //! `docs/adr/0001-mirror-java-client-scope.md`) is a single sequential
-//! connection to one cache, authenticated with PLAIN, SCRAM-SHA-512,
-//! DIGEST-SHA-256 or OAUTHBEARER, exposing the core operations (`get`,
+//! connection to one cache, authenticated with PLAIN, SCRAM-SHA-256,
+//! SCRAM-SHA-512, DIGEST-SHA-256, EXTERNAL or OAUTHBEARER, exposing the core operations (`get`,
 //! `put`, `remove`, `put_if_absent`, `replace`, `replace_if_unmodified`,
 //! `remove_if_unmodified`, `contains_key`, `ping`, `size`, `clear`,
 //! `stats`, `get_all`, `put_all`). `HotRodClient` (phase 3, see
@@ -213,7 +213,8 @@ pub mod fuzz_internal {
         server_final: &[u8],
     ) -> Result<Option<Vec<u8>>> {
         use crate::sasl::SaslMechanism;
-        let mut mechanism = crate::scram::ScramSha512Mechanism::new(authcid, password);
+        let mut mechanism =
+            crate::scram::ScramMechanism::new(crate::scram::ScramHash::Sha512, authcid, password);
         mechanism.respond(None)?;
         mechanism.respond(Some(server_first))?;
         mechanism.respond(Some(server_final))

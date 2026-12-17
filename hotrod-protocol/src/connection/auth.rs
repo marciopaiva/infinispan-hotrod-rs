@@ -12,8 +12,8 @@
 use crate::digest::DigestSha256Mechanism;
 use crate::error::{Error, Result};
 use crate::header::OpCode;
-use crate::sasl::{OAuthBearerMechanism, PlainMechanism, SaslMechanism};
-use crate::scram::ScramSha512Mechanism;
+use crate::sasl::{ExternalMechanism, OAuthBearerMechanism, PlainMechanism, SaslMechanism};
+use crate::scram::{ScramHash, ScramMechanism};
 use crate::wire::{read_array, read_string, write_array};
 
 use super::{with_timeout, HotRodConnection};
@@ -36,8 +36,23 @@ impl HotRodConnection {
 
     /// Authenticates the connection using SASL SCRAM-SHA-512 (RFC 5802).
     pub async fn authenticate_scram(&mut self, authcid: &str, password: &str) -> Result<()> {
-        self.run_sasl(ScramSha512Mechanism::new(authcid, password))
+        self.run_sasl(ScramMechanism::new(ScramHash::Sha512, authcid, password))
             .await
+    }
+
+    /// Authenticates the connection using SASL SCRAM-SHA-256 (RFC 7677),
+    /// for a server that does not offer SCRAM-SHA-512, the stronger of the
+    /// two and the one `authenticate_scram` uses.
+    pub async fn authenticate_scram_sha256(&mut self, authcid: &str, password: &str) -> Result<()> {
+        self.run_sasl(ScramMechanism::new(ScramHash::Sha256, authcid, password))
+            .await
+    }
+
+    /// Authenticates the connection using SASL EXTERNAL: the server takes
+    /// the user from the client certificate, so the connection must have
+    /// been opened with `connect_tls` and a `TlsConfig::client_identity`.
+    pub async fn authenticate_external(&mut self) -> Result<()> {
+        self.run_sasl(ExternalMechanism).await
     }
 
     /// Authenticates the connection using SASL DIGEST-SHA-256, Elytron's

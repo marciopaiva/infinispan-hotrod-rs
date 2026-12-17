@@ -1,7 +1,7 @@
 //! SASL mechanism support and the generic multi-round driver that runs
 //! any of them against the server's `AuthMechList`/`Auth` operations.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// One SASL mechanism's client-side state machine. `HotRodConnection`
 /// drives this through zero or more challenge/response rounds via
@@ -68,6 +68,28 @@ fn plain_response(authzid: &str, authcid: &str, password: &str) -> Vec<u8> {
     response.push(0);
     response.extend_from_slice(password.as_bytes());
     response
+}
+
+/// EXTERNAL (RFC 4422 appendix A) is single-shot and carries nothing: the
+/// server takes the user from the client certificate of the TLS
+/// connection. The response stays empty because naming an authorization
+/// identity, even the certificate's own, is refused by a real server
+/// (`docs/adr/0047-scram-sha-256-and-external.md`).
+pub(crate) struct ExternalMechanism;
+
+impl SaslMechanism for ExternalMechanism {
+    fn name(&self) -> &'static str {
+        "EXTERNAL"
+    }
+
+    fn respond(&mut self, challenge: Option<&[u8]>) -> Result<Option<Vec<u8>>> {
+        match challenge {
+            None => Ok(Some(Vec::new())),
+            Some(_) => Err(Error::MalformedChallenge(
+                "EXTERNAL has no challenge to answer".to_string(),
+            )),
+        }
+    }
 }
 
 /// OAUTHBEARER (RFC 7628) is single-shot on the success path: the client
@@ -160,6 +182,18 @@ mod tests {
             response,
             b"n,a=user@example.com,\x01auth=Bearer the-token\x01\x01"
         );
+    }
+
+    #[test]
+    fn external_sends_one_empty_response_and_refuses_a_challenge() {
+        let mut mechanism = ExternalMechanism;
+        assert_eq!(mechanism.name(), "EXTERNAL");
+        assert_eq!(mechanism.respond(None).unwrap(), Some(Vec::new()));
+        mechanism.finish(b"").unwrap();
+        assert!(matches!(
+            mechanism.respond(Some(b"unexpected")),
+            Err(Error::MalformedChallenge(_))
+        ));
     }
 
     #[test]

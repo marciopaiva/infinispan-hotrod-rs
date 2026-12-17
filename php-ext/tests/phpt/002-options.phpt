@@ -7,6 +7,10 @@ $cases = [
     ['servers' => [42]],
     ['username' => 'only-user'],
     ['username' => 'u', 'password' => 'p', 'sasl_mechanism' => 'GSSAPI'],
+    ['username' => 'u', 'password' => 'p', 'sasl_mechanism' => 'EXTERNAL'],
+    ['oauth_token' => 't', 'sasl_mechanism' => 'EXTERNAL'],
+    ['servers' => '127.0.0.1:1', 'sasl_mechanism' => 'EXTERNAL'],
+    ['servers' => '127.0.0.1:1', 'tls' => true, 'sasl_mechanism' => 'external'],
     ['timeout' => 0],
     ['timeout' => 'soon'],
     ['max_retries' => -1],
@@ -36,7 +40,11 @@ var_dump(infinispan_process_info()['connects']);
 option `servers` must name at least one server
 option `servers` must contain only strings
 options `username` and `password` must be given together
-option `sasl_mechanism`: `GSSAPI` is not one of PLAIN, SCRAM-SHA-512 or DIGEST-SHA-256
+option `sasl_mechanism`: `GSSAPI` is not one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512, DIGEST-SHA-256 or EXTERNAL
+option `sasl_mechanism`: EXTERNAL takes the user from the client certificate, so it cannot be combined with `username`, `password` or `oauth_token`
+option `sasl_mechanism`: EXTERNAL takes the user from the client certificate, so it cannot be combined with `username`, `password` or `oauth_token`
+option `sasl_mechanism`: EXTERNAL needs a client certificate: give `tls.cert_file` and `tls.key_file`
+option `sasl_mechanism`: EXTERNAL needs a client certificate: give `tls.cert_file` and `tls.key_file`
 option `timeout` must be a positive number of seconds
 option `timeout` must be a positive number of seconds
 option `max_retries` must be a non-negative int
