@@ -4,6 +4,9 @@
 
 Accepted, implemented in #97.
 
+Amended on 2026-12-17: node suspected (`0x87`) and illegal lifecycle
+state (`0x88`) are now retried; see "Amendment" at the end.
+
 ## Context
 
 The roadmap's "Reliability and observability" theme flagged this as
@@ -175,3 +178,31 @@ should not outlive it.
   done for backups most calls never reach. Accepted for now; revisit
   with lazy per-candidate resolution if it turns out to measurably
   cost something.
+
+## Amendment (2026-12-17): two server errors fail over
+
+The Context above says a failure that carries a status code from the
+server is never retried. That missed an exception in the same Java
+method: `OperationDispatcher.checkException` retries
+`RemoteNodeSuspectException` (`0x87`) and
+`RemoteIllegalLifecycleStateException` (`0x88`), the first because the
+node could not reach a third one, the second because the cache or the
+server is stopping. The Hot Rod protocol documentation says the same:
+requests that get either status should fail over to other nodes. Both
+show up during a rolling restart, where this client returned them to
+the caller instead.
+
+`dispatch_with` now moves to the next candidate on these two statuses,
+the same way it does on `Error::Io`/`Error::Timeout`, with two
+differences that follow the Java client:
+
+* The address is not quarantined. The node answered, and a node that
+  is stopping leaves the topology on its own. `tried` still keeps the
+  chain from asking it again for this operation.
+* When every candidate gives one of these statuses, the caller gets the
+  last `Error::Server`, as before.
+
+The ambiguity this ADR accepts for a write retried after an
+`Error::Timeout` applies here too: a node that answers `0x87` may have
+applied the write on the nodes it could reach.
+

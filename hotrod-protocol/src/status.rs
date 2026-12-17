@@ -104,6 +104,16 @@ impl Status {
         )
     }
 
+    /// True for the two error statuses the protocol says to fail over
+    /// to another node: `NODE_SUSPECTED` (the node could not reach a
+    /// third one it now suspects) and `ILLEGAL_LIFECYCLE_STATE` (the
+    /// cache or the server is stopping). The Java client retries both
+    /// (`OperationDispatcher.checkException`); every other error status
+    /// goes back to the caller.
+    pub(crate) fn asks_for_another_node(self) -> bool {
+        matches!(self.0, Self::NODE_SUSPECTED | Self::ILLEGAL_LIFECYCLE_STATE)
+    }
+
     pub(crate) fn is_known(self) -> bool {
         self.is_success()
             || self.is_not_executed()

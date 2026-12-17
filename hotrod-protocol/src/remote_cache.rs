@@ -26,6 +26,7 @@ use crate::near_cache::{NearCacheOptions, NearCachedCache};
 use crate::pool::PooledGuard;
 use crate::query::QueryResult;
 use crate::stats::ClientStatistics;
+use crate::status::Status;
 use crate::topology::TopologyServer;
 use crate::transaction::{Modification, Xid};
 use crate::typed_cache::TypedCache;
@@ -566,7 +567,11 @@ impl RemoteCache {
     /// (`node_health.mark_failed`) and moves to the next candidate;
     /// this never distinguishes by operation type, matching the Java
     /// client's own `supportRetry()`, which does not either (see the
-    /// ADR). Any other error returns immediately. On success, clears
+    /// ADR). A server answer of node suspected (`0x87`) or illegal
+    /// lifecycle state (`0x88`) also moves to the next candidate, as
+    /// the protocol asks, but leaves the address out of quarantine: the
+    /// node answered, and the Java client does not quarantine it
+    /// either. Any other error returns immediately. On success, clears
     /// the address's quarantine and returns.
     ///
     /// `tried` makes sure no address is attempted twice in one chain,
@@ -703,10 +708,13 @@ impl RemoteCache {
                     return Ok(done);
                 }
                 Err(err) => {
-                    if !matches!(err, Error::Io(_) | Error::Timeout(_)) {
-                        return Err(err);
+                    match &err {
+                        Error::Io(_) | Error::Timeout(_) => node_health.mark_failed(addr),
+                        Error::Server { status, .. } if Status(*status).asks_for_another_node() => {
+                            // The node answered: try another, without quarantine.
+                        }
+                        _ => return Err(err),
                     }
-                    node_health.mark_failed(addr);
                     last_err = Some(err);
                 }
             }
@@ -1336,6 +1344,106 @@ pub(crate) mod tests {
         assert_eq!(result, Some(b"from backup".to_vec()));
 
         backup_task.await.unwrap();
+    }
+
+    /// Two owners: the primary answers with `status`, the backup with a
+    /// value. Returns the result of the `get` and whether the backup was
+    /// asked at all.
+    async fn get_after_primary_answers(status: u8) -> (Result<Option<Vec<u8>>>, bool, bool) {
+        let primary_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let primary_addr = primary_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = primary_listener.accept().await.unwrap();
+            let (id, opcode) = read_request_opcode(&mut stream).await;
+            assert_eq!(opcode, 0x03, "expected a Get request");
+            let _key = read_array(&mut stream).await.unwrap();
+            let mut resp = response_header(id, 0x04, status);
+            write_array(&mut resp, b"the server is busy");
+            stream.write_all(&resp).await.unwrap();
+            // Keep the connection open, as a real server does.
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let backup_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let backup_addr = backup_listener.local_addr().unwrap();
+        let backup_asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let asked = backup_asked.clone();
+        tokio::spawn(async move {
+            let (mut stream, _) = backup_listener.accept().await.unwrap();
+            let (id, opcode) = read_request_opcode(&mut stream).await;
+            assert_eq!(opcode, 0x03, "expected a Get request");
+            asked.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _key = read_array(&mut stream).await.unwrap();
+            let mut resp = response_header(id, 0x04, 0x00);
+            write_array(&mut resp, b"from backup");
+            stream.write_all(&resp).await.unwrap();
+        });
+
+        let seed_addr = unreachable_addr().await;
+        let client = client_with_seeds(vec![seed_addr], seed_addr);
+        set_topology(
+            &client,
+            "my-cache",
+            ClusterTopology {
+                topology_id: 9,
+                servers: vec![
+                    TopologyServer {
+                        host: primary_addr.ip().to_string(),
+                        port: primary_addr.port(),
+                    },
+                    TopologyServer {
+                        host: backup_addr.ip().to_string(),
+                        port: backup_addr.port(),
+                    },
+                ],
+                hash_function_version: 3,
+                segment_owners: vec![vec![0, 1]],
+                resolved_addrs: RwLock::new(StdHashMap::new()),
+            },
+        );
+
+        let result = client.cache("my-cache").get(b"key").await;
+        let quarantined = client
+            .node_health()
+            .is_quarantined(primary_addr, DEFAULT_SERVER_FAILURE_TIMEOUT);
+        (
+            result,
+            backup_asked.load(std::sync::atomic::Ordering::SeqCst),
+            quarantined,
+        )
+    }
+
+    #[tokio::test]
+    async fn node_suspected_fails_over_to_the_backup_owner() {
+        let (result, backup_asked, quarantined) = get_after_primary_answers(0x87).await;
+        assert_eq!(result.unwrap(), Some(b"from backup".to_vec()));
+        assert!(backup_asked);
+        assert!(
+            !quarantined,
+            "the primary answered, so it is not quarantined"
+        );
+    }
+
+    #[tokio::test]
+    async fn illegal_lifecycle_state_fails_over_to_the_backup_owner() {
+        let (result, backup_asked, quarantined) = get_after_primary_answers(0x88).await;
+        assert_eq!(result.unwrap(), Some(b"from backup".to_vec()));
+        assert!(backup_asked);
+        assert!(
+            !quarantined,
+            "the primary answered, so it is not quarantined"
+        );
+    }
+
+    #[tokio::test]
+    async fn any_other_server_error_returns_without_a_retry() {
+        let (result, backup_asked, quarantined) = get_after_primary_answers(0x85).await;
+        assert!(
+            matches!(result, Err(Error::Server { status: 0x85, .. })),
+            "{result:?}"
+        );
+        assert!(!backup_asked);
+        assert!(!quarantined);
     }
 
     /// Regression test for a review finding on this change:

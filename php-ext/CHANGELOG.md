@@ -16,6 +16,12 @@ published as prebuilt binaries in
   with the TLS client certificate: it needs `tls.cert_file` and
   `tls.key_file`, and no `username`.
 
+### Fixed
+
+- An operation that gets node suspected or illegal lifecycle state from
+  a server, as during a rolling restart, is now retried on another node
+  instead of throwing.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added
