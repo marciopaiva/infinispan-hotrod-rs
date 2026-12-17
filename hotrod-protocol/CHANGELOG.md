@@ -21,6 +21,11 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An operation that gets node suspected (`0x87`) or illegal lifecycle
+  state (`0x88`) from a server, as during a rolling restart, is now
+  retried on another node, as the protocol asks and the Java client
+  does. It used to return `Error::Server` to the caller. The node is not
+  quarantined, since it answered (ADR 0011).
 - The documentation of `StrongCounter::add_and_get` and
   `Error::CounterOutOfBounds` said a rejected update leaves a bounded
   counter unchanged. The server moves the counter to the bound it would
