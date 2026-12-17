@@ -1538,6 +1538,8 @@ async fn strong_counter_round_trips_against_a_real_server() {
         .await
         .expect_err("expected CounterOutOfBounds");
     assert!(matches!(err, Error::CounterOutOfBounds));
+    // The update fails, but the server moves the counter to the bound.
+    assert_eq!(strong.get_value().await.expect("get_value at bound"), 10);
 
     strong.reset().await.expect("reset");
     assert_eq!(strong.get_value().await.expect("get_value after reset"), 5);
