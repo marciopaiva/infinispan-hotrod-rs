@@ -1,5 +1,7 @@
 == Event Listeners
 
+=== Cache Entry Events
+
 Register a client listener to learn when entries are created, modified, removed or expire:
 
 [source,rust,options="nowrap"]
@@ -8,6 +10,47 @@ include::{rust_examples}/guide_features.rs[tag=listener,indent=0]
 ----
 
 Each listener has its own connection, and the server pushes events to it.
-`next` waits for the next event; `next_timeout` gives up after a while, so you can do other work between events.
-`listen_with` takes a `ListenOptions`: which events to receive, whether to receive the current entries first, and the filter and converter factories deployed on the server.
-`close` removes the listener from the server.
+The connection does not reconnect: when it closes, `next` returns an error or `None`, and you register a new listener.
+
+[%header,cols="1,3"]
+|===
+| Event | Carries
+
+| `Created`, `Modified`
+| The key and the version of the entry, not its value.
+
+| `Removed`, `Expired`
+| The key.
+
+| `Custom`
+| The bytes a converter on the server produced.
+|===
+
+Every event also has `is_retried`, which is `true` when the server sends it again after a node failure, so the same change can arrive twice.
+
+=== Listener Options
+
+Pass a `ListenOptions` to `listen_with` to choose what the server sends:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=listener-options,indent=0]
+----
+
+`interests`:: The kinds of events to receive.
+All of them by default.
+`include_current_state`:: Whether the entries the cache already holds arrive first, as `Created` events.
+`filter_factory`, `converter_factory`:: The name and the parameters of a filter or a converter deployed on the server.
+A filter chooses the entries that send events; a converter replaces each event with a `Custom` one.
+`raw_data`:: Whether the converter returns plain bytes.
+Set it to `true` when you use a converter: the client does not read Java objects.
+
+=== Waiting with a Time Limit
+
+`next` waits until an event arrives.
+`next_timeout` gives up after a while, so you can do other work between events, and `close` removes the listener from the server:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=listener-timeout,indent=0]
+----

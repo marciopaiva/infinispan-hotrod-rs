@@ -75,4 +75,4 @@ Run it with `cargo run`.
 The program prints `Some(Ok("world"))`.
 
 Keys and values are bytes.
-To store strings or your own types, see <<Typed Caches>>.
+To store strings or your own types, see <<Typed Caches and Marshalling>>.

@@ -1,9 +1,10 @@
 == Queries
 
+=== Overview
+
 Ickle queries find entries by the fields of their values.
 The values must be Protobuf messages whose schema the server knows, in a cache with the `application/x-protostream` encoding.
-
-=== Running a Query
+To store the entities so that other clients query them too, see <<protostream>>.
 
 Register the schema and run a query with parameters:
 
@@ -13,27 +14,193 @@ include::{rust_examples}/guide_features.rs[tag=query,indent=0]
 ----
 
 A query that selects whole entities returns each one as `QueryRow::Entity`, with the value as the cache stores it.
-Decode it with the marshaller that wrote it, or query through a typed cache, which does that for you:
+Decode it with the marshaller that wrote it, or query through a typed cache, which does that for you, as the next sections do.
+
+See link:{query_docs}[Querying {brandname} caches] for the Ickle language.
+
+=== Schemas and Indexes
+
+The server runs a query on a cache without an index by reading every entry.
+An index makes queries fast, and full-text, spatial and vector queries need one.
+
+Annotations in the comments of the schema say what to index:
+
+[source,protobuf,options="nowrap"]
+----
+include::{rust_examples}/proto/person.proto[]
+----
+
+`@Keyword` indexes a whole string, `@Basic` a number, and `@Text` the words of a text.
+`sortable` and `projectable` let `ORDER BY` and `SELECT` use the index.
+
+Register the schema, then create a cache that indexes the type:
 
 [source,rust,options="nowrap"]
 ----
-include::{rust_examples}/guide_protostream.rs[tag=query,indent=0]
+include::{rust_examples}/guide_queries.rs[tag=indexed-cache,indent=0]
 ----
 
-To store the entities so that other clients query them too, see <<protostream>>.
+=== Filtering
 
-A projection returns `QueryRow::Columns` with scalar values.
+Use `WHERE` to choose the entries, and bind the values with `param`:
 
-=== Streaming Results
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=filter,indent=0]
+----
 
-To page through a large result, stream it:
+Parameters keep values out of the query text, so a value from a user cannot change the query.
+A parameter is a `QueryValue`: a string, a number, a boolean or bytes.
+
+WARNING: In servers without the fix for https://github.com/infinispan/infinispan/issues/18449[infinispan#18449], which include 16.3.3, `LIKE` with a parameter matches nothing and reports no error.
+Write the pattern in the query, as the example does, and never build it from text you do not control.
+
+=== Sorting and Projections
+
+Use `SELECT` to read some fields instead of whole entities, and `ORDER BY` to sort:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=projection,indent=0]
+----
+
+Each row is a `QueryRow::Columns` with one `QueryValue` per field, in the order of the query.
+
+`COUNT`, `SUM`, `AVG`, `MIN` and `MAX` work over the entries that match:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=aggregation,indent=0]
+----
+
+=== Pagination
+
+`start_offset` and `max_results` return one page:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=pagination,indent=0]
+----
+
+`hit_count` is the number of entries that match on all pages.
+When `hit_count_exact` is `false`, the server stopped counting, and there are at least that many.
+
+To read a large result to the end, stream it:
 
 [source,rust,options="nowrap"]
 ----
 include::{rust_examples}/guide_features.rs[tag=query-stream,indent=0]
 ----
 
-The protocol has no server-side cursor for query results, so `stream` repeats the query with a growing offset, `page_size` rows at a time, instead of buffering the whole `QueryResult`. A page can see changes made between pages.
+The protocol has no server-side cursor for query results, so `stream` repeats the query with a growing offset, `page_size` rows at a time, instead of buffering the whole `QueryResult`.
+A page can see changes made between pages.
+
+=== Nested Type Queries
+
+Reach the fields of a nested message with a dot, also when the message has a list of them:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=nested,indent=0]
+----
+
+=== Spatial Queries
+
+Spatial queries find entries by their coordinates.
+`@GeoPoint` makes one field out of a latitude and a longitude:
+
+[source,protobuf,options="nowrap"]
+----
+include::{rust_examples}/proto/restaurant.proto[]
+----
+
+==== Within a Circle
+
+Give the center and the radius.
+The unit is `km`, `mi`, `yd` or `nm`, and meters without one:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=circle,indent=0]
+----
+
+==== Within a Box
+
+Give the top left and the bottom right corners:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=box,indent=0]
+----
+
+==== Within a Polygon
+
+Give each corner:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=polygon,indent=0]
+----
+
+==== Distance
+
+`distance` returns how far an entry is from a point, in meters, and sorts by it:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=distance,indent=0]
+----
+
+=== Vector Search
+
+A vector query returns the entries whose vectors are nearest to yours, for example the embeddings of a text.
+Declare the vector with its dimension in the schema:
+
+[source,protobuf,options="nowrap"]
+----
+include::{rust_examples}/proto/article.proto[]
+----
+
+The Rust type needs one more thing:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=article,indent=0]
+----
+
+WARNING: `prost` packs repeated numbers by default, and the server cannot index a packed field.
+It stores the entry and logs `ISPN028026`, but no query on the index finds that entry.
+Set `packed = "false"` on every repeated number of an indexed type.
+
+==== Nearest Neighbors
+
+The `+<->+` operator takes the vector, and the number after `~` says how many entries to return:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=knn,indent=0]
+----
+
+`score` returns how close each entry is, and the closest one comes first.
+`QueryValue` has no list of numbers, so write the vector in the query.
+
+==== With a Filter
+
+`FILTERING` searches only among the entries that match a condition:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=knn-filter,indent=0]
+----
+
+=== Full-Text Queries
+
+The `:` operator finds the words of a `@Text` field:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_queries.rs[tag=full-text,indent=0]
+----
 
 === Delete Statements
 
@@ -43,30 +210,3 @@ To delete the entries that match, run a statement:
 ----
 include::{rust_examples}/guide_features.rs[tag=query-statement,indent=0]
 ----
-
-=== Continuous Queries
-
-A continuous query stays registered on the server, which tells the client whenever an entry starts to match it, changes while it matches, or stops matching.
-With `include_current_state`, the entries that already match arrive first:
-
-[source,rust,options="nowrap"]
-----
-include::{rust_examples}/guide_protostream.rs[tag=continuous-query,indent=0]
-----
-
-Each event has a kind (`Joining`, `Updated` or `Leaving`), the key and the entry.
-Through a typed cache, the key and the value are already decoded:
-
-[source,rust,options="nowrap"]
-----
-include::{rust_examples}/guide_protostream.rs[tag=continuous-query-events,indent=0]
-----
-
-A `Leaving` event carries the entry's last value.
-A query with a projection sends `TypedQueryRow::Columns` in place of the value.
-
-The continuous query is a client listener with a connection of its own, and it ends when that connection closes; it does not reconnect.
-To pick up again, register it again with `include_current_state`.
-Every type the cache holds must be in a registered schema: with `include_current_state`, the server reads every entry, and an entry of an unknown type makes the registration fail.
-
-See link:{query_docs}[Querying {brandname} caches] for the Ickle language.

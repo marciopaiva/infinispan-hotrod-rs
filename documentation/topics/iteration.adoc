@@ -9,5 +9,23 @@ include::{rust_examples}/guide_cache_operations.rs[tag=iteration,indent=0]
 
 The server sends the entries in batches.
 On a cluster, the client opens one iteration on each node in turn, so every segment is covered.
-Each entry also carries its version and expiration metadata.
-`iter_with` takes options such as the batch size.
+
+=== Iteration Options
+
+Pass an `IterationOptions` to `iter_with`:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_cache_operations.rs[tag=iteration-options,indent=0]
+----
+
+`batch_size`:: How many entries the server sends at a time.
+The default is 10,000; use a smaller number when the values are large.
+`filter_factory`:: The name and the parameters of a filter deployed on the server.
+
+=== Entry Metadata
+
+Each entry carries its version, its lifespan and maximum idle time, and when it was created and last used, without another request.
+`created` and `last_used` are `None` for an entry that never expires.
+
+NOTE: The server drops an iteration that is idle for five minutes, and the next batch then fails.

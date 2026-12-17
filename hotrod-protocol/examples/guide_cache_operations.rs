@@ -4,7 +4,8 @@
 //! `cargo run --example guide_cache_operations`. CI runs them against Infinispan 16.
 
 use hotrod_protocol::{
-    Expiration, Flags, HotRodClient, RemoteCache, Utf8Marshaller, VersionedResult,
+    Expiration, Flags, HotRodClient, IterationOptions, Marshaller, RemoteCache, Utf8Marshaller,
+    VersionedResult,
 };
 
 async fn basic(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
@@ -161,6 +162,54 @@ async fn iteration(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
         println!("{:?} = {:?}", entry.key, entry.value);
     }
     // end::iteration[]
+
+    // tag::iteration-options[]
+    let mut entries = cache
+        .iter_with(IterationOptions {
+            batch_size: 500,
+            ..IterationOptions::default()
+        })
+        .await?;
+    while let Some(entry) = entries.next_entry().await? {
+        println!(
+            "{:?}: version {}, lifespan {:?}",
+            entry.key, entry.version, entry.lifespan
+        );
+    }
+    // end::iteration-options[]
+    Ok(())
+}
+
+// tag::marshaller[]
+/// Stores a temperature as four bytes, in tenths of a degree.
+struct TemperatureMarshaller;
+
+impl Marshaller for TemperatureMarshaller {
+    type Value = f64;
+    type Error = std::array::TryFromSliceError;
+
+    fn marshall(&self, value: &f64) -> Result<Vec<u8>, Self::Error> {
+        let tenths = (value * 10.0).round() as i32;
+        Ok(tenths.to_be_bytes().to_vec())
+    }
+
+    fn unmarshall(&self, bytes: &[u8]) -> Result<f64, Self::Error> {
+        let tenths = i32::from_be_bytes(bytes.try_into()?);
+        Ok(f64::from(tenths) / 10.0)
+    }
+}
+// end::marshaller[]
+
+async fn custom_marshaller(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
+    // tag::custom-marshaller[]
+    let temperatures = cache.typed(Utf8Marshaller, TemperatureMarshaller);
+    let city = "Lisbon".to_string();
+    temperatures
+        .put(&city, &21.5, Expiration::Default, Expiration::Default)
+        .await?;
+    let now: Option<f64> = temperatures.get(&city).await?;
+    // end::custom-marshaller[]
+    assert_eq!(now, Some(21.5));
     Ok(())
 }
 
@@ -204,6 +253,7 @@ async fn main() -> hotrod_protocol::Result<()> {
     streams(&cache, &vec![7; 200 * 1024]).await?;
     iteration(&cache).await?;
     typed(&cache).await?;
+    custom_marshaller(&cache).await?;
     println!("every cache operation example ran");
     Ok(())
 }

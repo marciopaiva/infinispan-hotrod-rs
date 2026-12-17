@@ -1,7 +1,11 @@
 == Near Caching
 
+=== Overview
+
 A near cache keeps recently read entries in the memory of your application, so repeated reads do not reach the server.
-A listener removes an entry from it as soon as the entry changes on the server.
+A client listener removes an entry from it when the entry changes on the server.
+
+=== Configuration
 
 Wrap a cache with a near cache of a given size:
 
@@ -11,9 +15,33 @@ include::{rust_examples}/guide_features.rs[tag=near-cache,indent=0]
 ----
 
 The near cache holds up to `max_entries` entries and evicts the least recently used one first.
-Writes through the near cache go to the server; other methods reach the wrapped cache directly.
+The default is 10,000 entries.
+
+=== Behavior
+
+* `get` returns the local entry when there is one.
+Otherwise it reads the entry from the server and keeps it.
+* `put`, `remove` and `clear` go to the server, and then drop the local entry.
+* Every other method reaches the wrapped cache directly.
+A change it makes reaches the near cache through the listener, like a change from another client.
+* An entry with a lifespan or a maximum idle time also expires locally.
+A local read does not reach the server, so it does not extend the maximum idle time there.
+
+Between a change on the server and its event, a `get` can return the old value.
+
+When the connection of the listener closes, the near cache empties itself, and every `get` goes to the server from then on.
+Reads stay correct, but nothing is cached: check `is_alive`, and create a new near cache when it returns `false`.
 
 [NOTE]
 ====
 A write sent with `Flags::SKIP_LISTENER_NOTIFICATION` sends no event, so near caches keep the old value of that entry.
 ====
+
+=== Statistics
+
+A near cache counts its own hits, misses and invalidations:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=near-cache-statistics,indent=0]
+----

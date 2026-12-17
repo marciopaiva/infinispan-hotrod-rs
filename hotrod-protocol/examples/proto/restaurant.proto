@@ -1,0 +1,15 @@
+syntax = "proto3";
+package guide;
+
+/**
+ * @Indexed
+ * @GeoPoint(fieldName = "location", projectable = true, sortable = true)
+ */
+message Restaurant {
+  /** @Keyword(projectable = true, sortable = true) */
+  string name = 1;
+  /** @Latitude(fieldName = "location") */
+  double latitude = 2;
+  /** @Longitude(fieldName = "location") */
+  double longitude = 3;
+}

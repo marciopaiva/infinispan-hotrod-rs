@@ -1,7 +1,28 @@
 == Distributed Counters
 
 Counters are numbers the whole cluster shares.
-A `StrongCounter` is exact and can have bounds; a `WeakCounter` is faster under contention but has no `compare_and_swap` or `get_and_set`.
+They do not belong to any cache.
+
+=== Counter Types
+
+[%header,cols="1,3"]
+|===
+| Type | Use it when
+
+| `UnboundedStrong`
+| You need the exact value after each update.
+
+| `BoundedStrong`
+| You need the exact value, and it must stay between a lower and an upper bound.
+
+| `Weak`
+| Many clients update the counter at once and few read it.
+It has no `compare_and_swap` or `get_and_set`, and its updates do not return the value.
+|===
+
+`Storage::Persistent` keeps the value when the cluster restarts; `Storage::Volatile` does not.
+
+=== Defining Counters
 
 Define a counter once, then update it from anywhere:
 
@@ -10,5 +31,55 @@ Define a counter once, then update it from anywhere:
 include::{rust_examples}/guide_features.rs[tag=counters,indent=0]
 ----
 
-A bounded strong counter rejects an update that would cross a bound with `Error::CounterOutOfBounds`.
-`listen` on a counter returns its changes as they happen.
+`define` returns `false` when the counter already exists, and leaves its configuration as it was.
+Using a counter nobody defined fails with `Error::CounterNotFound`.
+
+=== Counter Operations
+
+A `StrongCounter` returns the result of each operation:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=counter-operations,indent=0]
+----
+
+An update that would cross a bound fails with `Error::CounterOutOfBounds`:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=counter-bounded,indent=0]
+----
+
+IMPORTANT: When `add_and_get` fails this way, the server still moves the counter to the bound.
+In the example, the counter is at 0 afterwards, not at 100.
+`compare_and_set` and `get_and_set` leave the value alone when they fail.
+
+A `WeakCounter` has `add`, `increment` and `decrement`, which return nothing:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=counter-weak,indent=0]
+----
+
+=== Managing Counters
+
+List the counters and read their configuration:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=counter-manage,indent=0]
+----
+
+`remove` on a counter clears its value but keeps its definition: the next read returns the initial value.
+
+=== Counter Listeners
+
+`listen` on a counter returns its changes as they happen:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=counter-listener,indent=0]
+----
+
+A `CounterEvent` has the old and the new value, and for each one whether the counter was at its lower or upper bound.
+`next_timeout` waits with a time limit, as it does for <<_event_listeners,cache listeners>>.
