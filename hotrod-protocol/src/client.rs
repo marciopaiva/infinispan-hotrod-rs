@@ -146,10 +146,17 @@ pub(crate) enum AuthMethod {
         authcid: String,
         password: String,
     },
+    ScramSha256 {
+        authcid: String,
+        password: String,
+    },
     Digest {
         authcid: String,
         password: String,
     },
+    /// No credentials: the client certificate in the TLS settings is the
+    /// identity, so a connection without one cannot use it.
+    External,
     OAuthBearer {
         authzid: String,
         token: String,
@@ -157,6 +164,21 @@ pub(crate) enum AuthMethod {
 }
 
 impl AuthMethod {
+    /// Fails when this method cannot work with `tls`: EXTERNAL without a
+    /// client certificate. Checked before dialing, since the server's own
+    /// error does not name the cause.
+    fn check_tls(&self, tls: Option<&TlsConfig>) -> Result<()> {
+        let has_identity = tls.is_some_and(|tls| tls.client_identity.is_some());
+        if matches!(self, AuthMethod::External) && !has_identity {
+            return Err(Error::InvalidTlsMaterial(
+                "SASL EXTERNAL needs a client certificate, and the TLS settings have no \
+                 client_identity"
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     async fn authenticate(&self, conn: &mut HotRodConnection) -> Result<()> {
         match self {
             AuthMethod::Plain {
@@ -167,6 +189,10 @@ impl AuthMethod {
             AuthMethod::Scram { authcid, password } => {
                 conn.authenticate_scram(authcid, password).await
             }
+            AuthMethod::ScramSha256 { authcid, password } => {
+                conn.authenticate_scram_sha256(authcid, password).await
+            }
+            AuthMethod::External => conn.authenticate_external().await,
             AuthMethod::Digest { authcid, password } => {
                 conn.authenticate_digest(authcid, password).await
             }
@@ -1159,6 +1185,25 @@ impl HotRodClient {
         .await
     }
 
+    /// Authenticates using SASL SCRAM-SHA-256. See
+    /// `HotRodConnection::authenticate_scram_sha256`.
+    pub async fn authenticate_scram_sha256(&self, authcid: &str, password: &str) -> Result<()> {
+        self.authenticate_with(AuthMethod::ScramSha256 {
+            authcid: authcid.to_string(),
+            password: password.to_string(),
+        })
+        .await
+    }
+
+    /// Authenticates using SASL EXTERNAL, as the user the client
+    /// certificate names. See `HotRodConnection::authenticate_external`.
+    ///
+    /// Fails with `Error::InvalidTlsMaterial`, before dialing, when the
+    /// TLS settings have no `client_identity`.
+    pub async fn authenticate_external(&self) -> Result<()> {
+        self.authenticate_with(AuthMethod::External).await
+    }
+
     /// Authenticates using SASL DIGEST-SHA-256. See
     /// `HotRodConnection::authenticate_digest`.
     pub async fn authenticate_digest(&self, authcid: &str, password: &str) -> Result<()> {
@@ -1212,6 +1257,7 @@ impl HotRodClient {
         // dials with, honoring an override already set for it rather
         // than always assuming the global `tls`.
         let (_, tls) = self.effective_auth_and_tls(&self.active_cluster_name());
+        method.check_tls(tls.as_ref())?;
         let mut conn = HotRodConnection::connect_for_client(
             seed,
             "",
@@ -1275,6 +1321,33 @@ impl HotRodClient {
             },
         )
         .await
+    }
+
+    /// Same as `authenticate_scram_sha256`, but only for connections to the
+    /// cluster named `name`. See `authenticate_plain_for_cluster`.
+    pub async fn authenticate_scram_sha256_for_cluster(
+        &self,
+        name: &str,
+        authcid: &str,
+        password: &str,
+    ) -> Result<()> {
+        self.authenticate_for_cluster_with(
+            name,
+            AuthMethod::ScramSha256 {
+                authcid: authcid.to_string(),
+                password: password.to_string(),
+            },
+        )
+        .await
+    }
+
+    /// Same as `authenticate_external`, but only for connections to the
+    /// cluster named `name`, with the client certificate of that cluster's
+    /// own TLS settings if `set_cluster_tls` gave it any. See
+    /// `authenticate_plain_for_cluster`.
+    pub async fn authenticate_external_for_cluster(&self, name: &str) -> Result<()> {
+        self.authenticate_for_cluster_with(name, AuthMethod::External)
+            .await
     }
 
     /// Same as `authenticate_digest`, but only for connections to the
@@ -1343,6 +1416,7 @@ impl HotRodClient {
         })?;
         let timeout = *self.0.timeout.read().unwrap_or_else(|p| p.into_inner());
         let (_, tls) = self.effective_auth_and_tls(name);
+        method.check_tls(tls.as_ref())?;
         let mut conn = HotRodConnection::connect_for_client(
             addr,
             "",

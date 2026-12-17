@@ -6,6 +6,19 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- SASL SCRAM-SHA-256: `ClientBuilder::scram_sha256`,
+  `authenticate_scram_sha256` on `HotRodClient` and `HotRodConnection`,
+  and `authenticate_scram_sha256_for_cluster`, for a server that does
+  not offer SCRAM-SHA-512. The default stays SCRAM-SHA-512 (ADR 0047).
+- SASL EXTERNAL, which authenticates with the TLS client certificate:
+  `ClientBuilder::external`, `authenticate_external` on `HotRodClient`
+  and `HotRodConnection`, and `authenticate_external_for_cluster`.
+  Without a `client_identity` in the TLS settings, the client fails with
+  `Error::InvalidTlsMaterial` before it connects.
+- A `hotrod://` URI accepts both in `sasl_mechanism`.
+
 ### Fixed
 
 - The documentation of `StrongCounter::add_and_get` and

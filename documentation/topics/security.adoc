@@ -18,6 +18,10 @@ include::{rust_examples}/guide_connecting.rs[tag=mechanisms,indent=0]
 | `scram`
 | The usual choice: the password never travels, and the server keeps a salted hash of it.
 
+| `SCRAM-SHA-256`
+| `scram_sha256`
+| The server does not offer `SCRAM-SHA-512`, the stronger of the two.
+
 | `DIGEST-SHA-256`
 | `digest`
 | The server is configured for digest authentication.
@@ -30,9 +34,17 @@ Use it over TLS only: the password travels as is.
 | `OAUTHBEARER`
 | `oauthbearer`
 | An OAuth 2.0 provider, such as Keycloak, issues tokens for the server.
+
+| `EXTERNAL`
+| `external`
+| The server knows its users by their TLS client certificates.
+Set `client_identity` in the `TlsConfig`, as shown in <<_encryption>>.
 |===
 
-The client does not support `GSSAPI` (Kerberos) or `EXTERNAL`.
+The client uses the mechanism you choose and fails if the server does not offer it; it never falls back to another one.
+It does not support `GSSAPI` (Kerberos).
+
+NOTE: `SCRAM-SHA-256` and `EXTERNAL` need a release later than 0.13.2.
 
 === Encryption
 

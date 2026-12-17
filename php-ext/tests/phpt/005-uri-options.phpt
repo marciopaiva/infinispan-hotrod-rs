@@ -8,6 +8,7 @@ $cases = [
     ['uri' => 'hotrods://cache?verify_hostname=false'],
     ['uri' => 'hotrod://app:S3cr3t@cache:x'],
     ['uri' => 'hotrods://cache?trust_ca=/no/such/file.pem'],
+    ['uri' => 'hotrods://cache?sasl_mechanism=EXTERNAL'],
     ['uri' => 42],
     ['uri' => 'hotrod://cache', 'servers' => 'other:11222'],
     ['uri' => 'hotrod://cache', 'tls' => true],
@@ -34,6 +35,7 @@ option `uri`: invalid Hot Rod URI: unknown query parameter `tcp_no_delay`
 option `uri`: invalid Hot Rod URI: verify_hostname=false is not supported: certificate verification cannot be turned off
 option `uri`: invalid Hot Rod URI: `x` in `cache:x` is not a port
 option `uri`: io error: cannot read `/no/such/file.pem`, named in the Hot Rod URI: %s
+option `uri`: invalid Hot Rod URI: EXTERNAL needs a client certificate: give client_cert and client_key
 option `uri` must be a string
 option `servers` cannot be combined with `uri`, which names the servers
 option `tls` cannot be combined with `uri`, which decides TLS with its scheme

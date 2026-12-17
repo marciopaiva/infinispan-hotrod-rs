@@ -70,12 +70,15 @@ async fn mutual_tls() -> hotrod_protocol::Result<TlsConfig> {
 async fn mechanisms() -> hotrod_protocol::Result<()> {
     // tag::mechanisms[]
     let scram = HotRodClient::builder().scram("app", "secret");
+    let scram_sha256 = HotRodClient::builder().scram_sha256("app", "secret");
     let digest = HotRodClient::builder().digest("app", "secret");
     // PLAIN sends the password as is: use it over TLS only.
     let plain = HotRodClient::builder().plain("app", "secret");
     let oauth = HotRodClient::builder().oauthbearer("eyJhbGciOi...");
+    // EXTERNAL uses the client certificate of the TLS settings.
+    let external = HotRodClient::builder().external();
     // end::mechanisms[]
-    let _ = (scram, digest, plain, oauth);
+    let _ = (scram, scram_sha256, digest, plain, oauth, external);
     Ok(())
 }
 

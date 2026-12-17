@@ -20,7 +20,7 @@ class Client
      *     servers?: string|list<string>,
      *     username?: string,
      *     password?: string,
-     *     sasl_mechanism?: 'SCRAM-SHA-512'|'DIGEST-SHA-256'|'PLAIN',
+     *     sasl_mechanism?: 'SCRAM-SHA-512'|'SCRAM-SHA-256'|'DIGEST-SHA-256'|'PLAIN'|'EXTERNAL',
      *     tls?: bool|array{server_name?: string, ca_file?: string, cert_file?: string, key_file?: string},
      *     timeout?: int|float,
      *     max_retries?: int,

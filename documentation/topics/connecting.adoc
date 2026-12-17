@@ -52,7 +52,8 @@ Any other key is an error, so a typo does not go unnoticed.
 
 | `sasl_mechanism`
 |
-| `SCRAM-SHA-512`, the default when the URI has a user name, or `DIGEST-SHA-256`, `PLAIN` or `OAUTHBEARER`.
+| `SCRAM-SHA-512`, the default when the URI has a user name, or `SCRAM-SHA-256`, `DIGEST-SHA-256`, `PLAIN`, `OAUTHBEARER` or `EXTERNAL`.
+`EXTERNAL` needs `client_cert` and `client_key`, and no user name.
 
 | `token`
 |
