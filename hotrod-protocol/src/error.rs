@@ -75,9 +75,10 @@ pub enum Error {
 
     /// `add_and_get`/`compare_and_swap`/`get_and_set` on a bounded
     /// strong counter would have taken it past its configured lower
-    /// or upper bound. The counter's value is unchanged; the status
-    /// this is inferred from (`NOT_EXECUTED_WITH_PREVIOUS`) carries no
-    /// body, so there is no "the value would have been" to report.
+    /// or upper bound. A failed `add_and_get` leaves the counter at that
+    /// bound; the other two leave it as it was. The status this is
+    /// inferred from (`NOT_EXECUTED_WITH_PREVIOUS`) carries no body, so
+    /// there is no "the value would have been" to report.
     /// See `docs/adr/0015-distributed-counters.md`.
     #[error(
         "counter update was rejected: it would have moved the counter past its configured bound"

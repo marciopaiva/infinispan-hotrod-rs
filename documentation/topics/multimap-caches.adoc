@@ -1,13 +1,57 @@
 == Multimap Caches
 
 A multimap cache keeps several values under one key.
-It is an ordinary cache on the server.
+It is an ordinary cache on the server, which you create like any other.
 
-Put values under a key and read them all:
+=== Creating a Multimap Handle
 
 [source,rust,options="nowrap"]
 ----
 include::{rust_examples}/guide_features.rs[tag=multimap,indent=0]
 ----
 
-The second argument of `multimap_cache` says whether a key may hold the same value twice.
+The second argument says whether a key may hold the same value twice.
+It belongs to the handle, not to the cache, so use the same one everywhere.
+
+=== Storing and Retrieving Values
+
+`put` adds one value to the ones the key already has, and `get` returns them all:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=multimap-put,indent=0]
+----
+
+A key without values returns an empty list.
+The lifespan and the maximum idle time apply to the key with all its values, not to one value.
+
+`typed` wraps the handle with marshallers, as it does for a cache; see <<_typed_caches_and_marshalling>>.
+
+=== Metadata
+
+`get_with_metadata` also returns the expiration of the entry and when it was created and last used:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=multimap-metadata,indent=0]
+----
+
+=== Removing Entries
+
+Remove one value, or the key with all its values.
+Both methods return whether there was something to remove:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=multimap-remove,indent=0]
+----
+
+=== Checking Contents
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=multimap-contains,indent=0]
+----
+
+`contains_value` looks under every key.
+`size` counts every value of every key, not the keys.

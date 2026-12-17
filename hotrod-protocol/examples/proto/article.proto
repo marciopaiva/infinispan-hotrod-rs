@@ -1,0 +1,14 @@
+syntax = "proto3";
+package guide;
+
+/** @Indexed */
+message Article {
+  /** @Keyword(projectable = true, sortable = true) */
+  string title = 1;
+  /** @Keyword(projectable = true) */
+  string topic = 2;
+  /** @Text */
+  string summary = 3;
+  /** @Vector(dimension = 3, similarity = COSINE) */
+  repeated float embedding = 4;
+}

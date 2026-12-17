@@ -6,8 +6,9 @@
 use std::time::Duration;
 
 use hotrod_protocol::{
-    AdminFlag, CacheConfig, CacheEvent, CounterConfiguration, CounterType, Expiration,
-    HotRodClient, NearCacheOptions, QueryRow, QueryValue, RemoteCache, Storage,
+    AdminFlag, CacheConfig, CacheEvent, CacheEventInterests, CounterConfiguration, CounterType,
+    Error, Expiration, HotRodClient, ListenOptions, NearCacheOptions, QueryRow, QueryValue,
+    RemoteCache, Storage,
 };
 
 async fn listener(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
@@ -25,6 +26,34 @@ async fn listener(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     Ok(())
 }
 
+async fn listener_options(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
+    // tag::listener-options[]
+    let mut listener = cache
+        .listen_with(&ListenOptions {
+            interests: CacheEventInterests {
+                created: true,
+                modified: false,
+                removed: true,
+                expired: false,
+            },
+            include_current_state: true,
+            ..ListenOptions::default()
+        })
+        .await?;
+    // end::listener-options[]
+
+    // tag::listener-timeout[]
+    while let Some(event) = listener.next_timeout(Duration::from_secs(1)).await {
+        match event? {
+            Some(event) => println!("{event:?}"),
+            None => break, // no event within a second
+        }
+    }
+    listener.close().await?;
+    // end::listener-timeout[]
+    Ok(())
+}
+
 async fn near_cache(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     // tag::near-cache[]
     let near = cache
@@ -32,9 +61,21 @@ async fn near_cache(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
         .await?;
     let first = near.get(b"product:1").await?; // read from the server
     let again = near.get(b"product:1").await?; // served locally
+                                               // end::near-cache[]
+    assert!(first.is_some());
+    assert_eq!(first, again);
+
+    // tag::near-cache-statistics[]
     let stats = near.near_cache_statistics();
-    // end::near-cache[]
-    let _ = (first, again, stats);
+    println!(
+        "{} hits, {} misses, {} invalidations, {} entries",
+        stats.hits, stats.misses, stats.invalidations, stats.size
+    );
+    if !near.is_alive() {
+        // The listener stopped: create a new near cache to cache again.
+    }
+    // end::near-cache-statistics[]
+    assert_eq!((stats.hits, stats.misses, stats.size), (1, 1, 1));
     Ok(())
 }
 
@@ -58,6 +99,56 @@ async fn transaction(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
     tx.commit().await?;
     // end::transaction[]
     let _ = balance;
+    Ok(())
+}
+
+async fn transaction_conflict(cache: &RemoteCache) -> hotrod_protocol::Result<()> {
+    // tag::transaction-conflict[]
+    let mut tx = cache.begin_transaction();
+    tx.get(b"account:a").await?;
+
+    // Another client changes the entry after the transaction read it.
+    cache
+        .put(
+            b"account:a",
+            b"50",
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await?;
+
+    tx.put(
+        b"account:a",
+        b"80",
+        Expiration::Default,
+        Expiration::Default,
+    );
+    match tx.commit().await {
+        Err(Error::TransactionRolledBack) => println!("retry the whole transaction"),
+        other => other?,
+    }
+    // end::transaction-conflict[]
+    assert_eq!(cache.get(b"account:a").await?, Some(b"50".to_vec()));
+    Ok(())
+}
+
+async fn transactional_cache(client: &HotRodClient) -> hotrod_protocol::Result<()> {
+    // tag::transactional-cache[]
+    client
+        .administration()
+        .with_flags([AdminFlag::Volatile])
+        .get_or_create_cache(
+            "accounts",
+            CacheConfig::Definition(
+                "<distributed-cache>\
+                   <encoding media-type=\"application/octet-stream\"/>\
+                   <transaction mode=\"NON_XA\" locking=\"OPTIMISTIC\"/>\
+                 </distributed-cache>"
+                    .to_string(),
+            ),
+        )
+        .await?;
+    // end::transactional-cache[]
     Ok(())
 }
 
@@ -120,12 +211,86 @@ async fn counters(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     let total = orders.increment_and_get().await?;
     // end::counters[]
     let _ = total;
+
+    // tag::counter-bounded[]
+    counters
+        .define(
+            "seats",
+            CounterConfiguration {
+                counter_type: CounterType::BoundedStrong {
+                    lower_bound: 0,
+                    upper_bound: 100,
+                },
+                initial_value: 100,
+                storage: Storage::Volatile,
+            },
+        )
+        .await?;
+    let seats = counters.strong_counter("seats");
+    match seats.add_and_get(-101).await {
+        Err(Error::CounterOutOfBounds) => println!("not enough seats"),
+        left => println!("{} seats left", left?),
+    }
+    // end::counter-bounded[]
+    // The server moved the counter to its bound.
+    assert_eq!(seats.get_value().await?, 0);
+    seats.reset().await?;
+
+    // tag::counter-operations[]
+    let current = seats.get_value().await?;
+    let left = seats.add_and_get(-2).await?;
+    let swapped = seats.compare_and_set(98, 90).await?;
+    let previous = seats.get_and_set(50).await?;
+    seats.reset().await?; // back to the initial value
+                          // end::counter-operations[]
+    assert_eq!((current, left, swapped, previous), (100, 98, true, 90));
+
+    // tag::counter-weak[]
+    counters
+        .define(
+            "page-views",
+            CounterConfiguration {
+                counter_type: CounterType::Weak {
+                    concurrency_level: 16,
+                },
+                initial_value: 0,
+                storage: Storage::Volatile,
+            },
+        )
+        .await?;
+    counters.weak_counter("page-views").increment().await?;
+    // end::counter-weak[]
+
+    // tag::counter-manage[]
+    for name in counters.names().await? {
+        println!("{name}: {:?}", counters.get_configuration(&name).await?);
+    }
+    let defined = counters.is_defined("seats").await?;
+    // end::counter-manage[]
+    assert!(defined);
+
+    // tag::counter-listener[]
+    let mut changes = seats.listen().await?;
+    seats.decrement_and_get().await?;
+    if let Some(change) = changes.next().await {
+        let change = change?;
+        println!("{} -> {}", change.old_value, change.new_value);
+    }
+    changes.close().await?;
+    // end::counter-listener[]
+
+    for name in ["seats", "orders"] {
+        counters.strong_counter(name).remove().await?;
+    }
     Ok(())
 }
 
 async fn multimap(client: &HotRodClient) -> hotrod_protocol::Result<()> {
     // tag::multimap[]
     let roles = client.multimap_cache("roles", false);
+    // end::multimap[]
+
+    // tag::multimap-put[]
     roles
         .put(
             b"user:42",
@@ -142,9 +307,38 @@ async fn multimap(client: &HotRodClient) -> hotrod_protocol::Result<()> {
             Expiration::Default,
         )
         .await?;
-    let all = roles.get(b"user:42").await?; // both values
-                                            // end::multimap[]
-    let _ = all;
+    // Both values.
+    let all = roles.get(b"user:42").await?;
+    // end::multimap-put[]
+    assert_eq!(all.len(), 2);
+
+    // tag::multimap-metadata[]
+    if let Some(entry) = roles.get_with_metadata(b"user:42").await? {
+        println!(
+            "{} values, created {:?}, lifespan {:?}",
+            entry.values.len(),
+            entry.created,
+            entry.lifespan
+        );
+    }
+    // end::multimap-metadata[]
+
+    // tag::multimap-contains[]
+    let has_user = roles.contains_key(b"user:42").await?;
+    let is_admin = roles.contains_entry(b"user:42", b"admin").await?;
+    let any_editor = roles.contains_value(b"editor").await?;
+    let pairs = roles.size().await?;
+    // end::multimap-contains[]
+    assert_eq!(
+        (has_user, is_admin, any_editor, pairs),
+        (true, true, true, 2)
+    );
+
+    // tag::multimap-remove[]
+    let one = roles.remove_entry(b"user:42", b"admin").await?;
+    let rest = roles.remove_key(b"user:42").await?;
+    // end::multimap-remove[]
+    assert_eq!((one, rest), (true, true));
     Ok(())
 }
 
@@ -219,18 +413,20 @@ async fn main() -> hotrod_protocol::Result<()> {
     tokio::time::sleep(Duration::from_secs(1)).await;
     listening.abort();
 
+    listener_options(&cache).await?;
+    cache
+        .put(
+            b"product:1",
+            b"tea",
+            Expiration::Default,
+            Expiration::Default,
+        )
+        .await?;
     near_cache(&cache).await?;
 
     // Transactions, multimaps and queries need caches of their own.
     let admin = client.administration().with_flags([AdminFlag::Volatile]);
-    admin
-        .get_or_create_cache(
-            "accounts",
-            CacheConfig::Definition(
-                "<local-cache><encoding media-type=\"application/octet-stream\"/><transaction mode=\"NON_XA\" locking=\"OPTIMISTIC\"/></local-cache>".to_string(),
-            ),
-        )
-        .await?;
+    transactional_cache(&client).await?;
     admin
         .get_or_create_cache(
             "roles",
@@ -249,7 +445,9 @@ async fn main() -> hotrod_protocol::Result<()> {
             ),
         )
         .await?;
-    transaction(&client.cache("accounts")).await?;
+    let accounts = client.cache("accounts");
+    transaction(&accounts).await?;
+    transaction_conflict(&accounts).await?;
     multimap(&client).await?;
 
     // Queries read Protobuf values, so they get a cache of their own,

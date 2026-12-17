@@ -1,0 +1,36 @@
+== Continuous Queries
+
+=== Overview
+
+A continuous query stays registered on the server, which tells the client whenever an entry starts to match it, changes while it matches, or stops matching.
+With `include_current_state`, the entries that already match arrive first:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_protostream.rs[tag=continuous-query,indent=0]
+----
+
+=== Receiving Events
+
+Each event has a kind, the key and the entry.
+Through a typed cache, the key and the value are already decoded:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_protostream.rs[tag=continuous-query-events,indent=0]
+----
+
+`Joining`:: The entry did not match before, and now it does.
+`Updated`:: The entry changed and still matches.
+`Leaving`:: The entry no longer matches, or it was removed or expired.
+The event carries its last value.
+
+A query with a projection sends `TypedQueryRow::Columns` in place of the value.
+
+=== Lifecycle
+
+The continuous query is a client listener with a connection of its own, and it ends when that connection closes; it does not reconnect.
+To pick up again, register it again with `include_current_state`.
+`close` removes it from the server.
+
+Every type the cache holds must be in a registered schema: with `include_current_state`, the server reads every entry, and an entry of an unknown type makes the registration fail.

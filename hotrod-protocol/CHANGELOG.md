@@ -19,6 +19,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
   `Error::InvalidTlsMaterial` before it connects.
 - A `hotrod://` URI accepts both in `sasl_mechanism`.
 
+### Fixed
+
+- The documentation of `StrongCounter::add_and_get` and
+  `Error::CounterOutOfBounds` said a rejected update leaves a bounded
+  counter unchanged. The server moves the counter to the bound it would
+  cross; only `compare_and_swap` and `get_and_set` leave it as it was.
+
 ## [0.13.2] - 2026-12-13
 
 ### Added

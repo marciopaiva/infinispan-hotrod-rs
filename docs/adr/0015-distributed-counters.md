@@ -73,7 +73,9 @@ inferred from the client alone):
   with an **empty** body when the update would move the counter past
   its bound: confirmed on the server side (`emptyResponse`), not just
   inferred from the client skipping a read after checking the status.
-  The counter's value is left unchanged.
+  A failed `COUNTER_ADD_AND_GET` leaves the counter at that bound; the
+  other two leave it as it was (corrected on 2026-12-16 against 15.0 and
+  16.3: this ADR first said the value never changes).
 * `COUNTER_GET`/`COUNTER_GET_CONFIGURATION`/`COUNTER_RESET`/
   `COUNTER_REMOVE` return `KeyDoesNotExist` (`0x02`), silent and
   message-less, for a counter that was never defined

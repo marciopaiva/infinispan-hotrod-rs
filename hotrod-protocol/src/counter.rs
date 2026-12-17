@@ -230,8 +230,8 @@ impl StrongCounter {
 
     /// Adds `delta` (negative to subtract) and returns the new
     /// value. `Error::CounterOutOfBounds` if this counter is bounded
-    /// and the result would cross its configured bound (the value is
-    /// left unchanged); `Error::CounterNotFound` if `name` was never
+    /// and the result would cross its configured bound, in which case
+    /// the server moves the value to that bound; `Error::CounterNotFound` if `name` was never
     /// defined.
     pub async fn add_and_get(&self, delta: i64) -> Result<i64> {
         self.cache

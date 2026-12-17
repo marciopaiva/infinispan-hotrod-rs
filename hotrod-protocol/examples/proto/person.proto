@@ -1,0 +1,19 @@
+syntax = "proto3";
+package guide;
+
+message Address {
+  /** @Keyword(projectable = true) */
+  string city = 1;
+  /** @Keyword(projectable = true) */
+  string country = 2;
+}
+
+/** @Indexed */
+message Person {
+  /** @Keyword(projectable = true, sortable = true) */
+  string name = 1;
+  /** @Basic(projectable = true, sortable = true) */
+  int32 age = 2;
+  /** @Embedded */
+  repeated Address addresses = 3;
+}

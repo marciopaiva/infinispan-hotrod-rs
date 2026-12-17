@@ -1,7 +1,20 @@
 == Transactions
 
 A transaction applies a group of writes together, or none of them.
-It needs a transactional cache, configured with `<transaction mode="NON_XA"/>`.
+
+=== Cache Configuration
+
+A transaction needs a cache configured as transactional.
+Create one from the client, or with the same configuration on the server:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=transactional-cache,indent=0]
+----
+
+On any other cache, `commit` fails.
+
+=== Running a Transaction
 
 Begin a transaction, read and write through it, and commit:
 
@@ -10,8 +23,28 @@ Begin a transaction, read and write through it, and commit:
 include::{rust_examples}/guide_features.rs[tag=transaction,indent=0]
 ----
 
-Writes stay in the client until `commit`, which sends them in one prepare and commit exchange.
-`commit` fails with `Error::TransactionRolledBack` or `Error::TransactionCommitFailed` if another client changed an entry you read in the transaction; none of the writes apply, and you retry the whole transaction.
-`rollback`, or dropping the transaction, discards the writes.
+`get`:: Returns what the transaction itself wrote, or reads the entry from the server and records its version.
+`put`, `remove`:: Record the change in the client.
+Nothing reaches the server yet.
+`commit`:: Sends every change in one request.
+`rollback`:: Discards the changes.
+Dropping the transaction does the same.
 
-The client supports one-phase `NON_XA` transactions; it does not take part in XA transactions or recovery.
+=== Optimistic Locking
+
+When a transaction reads an entry and then writes it, the server checks at `commit` that the entry did not change in between.
+If it did, none of the writes apply:
+
+[source,rust,options="nowrap"]
+----
+include::{rust_examples}/guide_features.rs[tag=transaction-conflict,indent=0]
+----
+
+Retry the whole transaction, with its reads, not only the commit.
+The server does not check an entry the transaction writes without reading it first.
+
+=== Limits
+
+* The client supports one-phase `NON_XA` transactions; it does not take part in XA transactions or recovery.
+* The server gives a transaction 60 seconds to complete.
+* After a switch to another cluster, the transaction fails with `Error::TransactionClusterChanged`: the versions it read belong to the first cluster.
