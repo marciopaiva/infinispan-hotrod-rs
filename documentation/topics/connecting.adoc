@@ -95,6 +95,10 @@ The files a URI names are read when the URI is parsed.
 When an operation fails because a server is down or does not answer in time, the client tries it on the next owner of the key, then on the other servers it knows, up to `max_retries` times.
 A server that fails is skipped for `server_failure_timeout`, 30 seconds by default, so later operations do not wait on it again.
 
+The client also tries another server when one answers that it suspects another node, or that its cache or the server itself is stopping, as happens during a rolling restart.
+That server answered, so it is not skipped.
+This needs a release later than 0.13.2; earlier ones return those answers as `Error::Server`.
+
 [WARNING]
 ====
 A write that timed out may still have been applied on the server before the client tried it elsewhere.
