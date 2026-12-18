@@ -3864,3 +3864,131 @@ async fn interop_writes_what_the_java_client_reads() {
         .await
         .expect("put a type with an id");
 }
+
+/// Writes and reads keys in a loop, each read checking the value just
+/// written, while `docker <action>` takes the second node of the cluster
+/// down, then for a few seconds more. Without retries, one of them
+/// fails with the connection closed under it; with them, none does. Returns how many operations ran
+/// and every error one of them returned.
+///
+/// The two-node cluster keeps two owners per segment, so every key
+/// stays on the surviving node and no operation has a reason to fail:
+/// any error is the client not failing over. Run after every other
+/// cluster test, since it leaves the second node down; CI gives each
+/// action a fresh cluster (`docs/adr/0011-retry-policy-and-node-health.md`).
+async fn load_while_the_second_node_goes_down(action: &str) -> (usize, Vec<String>) {
+    let user = env_or("INFINISPAN_USER", "testuser");
+    let pass = env_or("INFINISPAN_PASS", "testpass");
+    let node = env_or("INFINISPAN_CLUSTER_NODE1", "infinispan-cluster-node1");
+    let client = HotRodClient::builder()
+        .servers(cluster_seed_addrs().iter().map(SocketAddr::to_string))
+        .plain(user, pass)
+        .connect()
+        .await
+        .expect("connect");
+    let cache = client.cache(cluster_cache_name());
+
+    // Enough keys that the second node owns many of them as primary.
+    let keys: Vec<Vec<u8>> = (0..200)
+        .map(|i| format!("ci-node-failure-{action}-{i}").into_bytes())
+        .collect();
+    for key in &keys {
+        cache
+            .put(key, b"0", Expiration::Default, Expiration::Default)
+            .await
+            .expect("put before the node goes down");
+    }
+
+    let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let load = {
+        let cache = cache.clone();
+        let keys = keys.clone();
+        let running = running.clone();
+        tokio::spawn(async move {
+            let mut ops = 0;
+            let mut errors = Vec::new();
+            let mut round = 1u64;
+            while running.load(std::sync::atomic::Ordering::SeqCst) {
+                let value = round.to_string().into_bytes();
+                for key in &keys {
+                    let key_name = String::from_utf8_lossy(key).into_owned();
+                    if let Err(err) = cache
+                        .put(
+                            key.as_slice(),
+                            value.as_slice(),
+                            Expiration::Default,
+                            Expiration::Default,
+                        )
+                        .await
+                    {
+                        errors.push(format!("put {key_name}: {err}"));
+                        continue;
+                    }
+                    let read: hotrod_protocol::Result<Option<Vec<u8>>> =
+                        cache.get(key.as_slice()).await;
+                    match read {
+                        Ok(Some(read)) if read == value => {}
+                        Ok(other) => errors.push(format!(
+                            "get {key_name}: expected round {round}, read {:?}",
+                            other.map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                        )),
+                        Err(err) => errors.push(format!("get {key_name}: {err}")),
+                    }
+                    ops += 2;
+                }
+                round += 1;
+            }
+            (ops, errors)
+        })
+    };
+
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    // On the blocking pool, so the load keeps running while docker waits
+    // for the node to stop.
+    let command = (action.to_string(), node.clone());
+    let status = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("docker")
+            .args([command.0.as_str(), command.1.as_str()])
+            .stdout(std::process::Stdio::null())
+            .status()
+    })
+    .await
+    .expect("the docker task panicked")
+    .expect("run docker");
+    assert!(status.success(), "docker {action} {node} failed");
+    // Long enough for the cluster to notice and for the client to have
+    // tried the node again after its quarantine.
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    running.store(false, std::sync::atomic::Ordering::SeqCst);
+    load.await.expect("the load task panicked")
+}
+
+/// A rolling restart: the node shuts down cleanly, leaves the cluster,
+/// and may answer `0x88` (stopping) while it does.
+#[tokio::test]
+#[ignore]
+async fn cluster_node_failure_on_a_clean_stop_keeps_every_operation_working() {
+    let _guard = lock_live_server();
+    let (ops, errors) = load_while_the_second_node_goes_down("stop").await;
+    assert!(ops > 0, "no operation ran");
+    assert!(
+        errors.is_empty(),
+        "{} of {ops} operations failed: {errors:#?}",
+        errors.len()
+    );
+}
+
+/// A crash: the node disappears without a word, and the client learns
+/// it from its own connections.
+#[tokio::test]
+#[ignore]
+async fn cluster_node_failure_on_a_crash_keeps_every_operation_working() {
+    let _guard = lock_live_server();
+    let (ops, errors) = load_while_the_second_node_goes_down("kill").await;
+    assert!(ops > 0, "no operation ran");
+    assert!(
+        errors.is_empty(),
+        "{} of {ops} operations failed: {errors:#?}",
+        errors.len()
+    );
+}
