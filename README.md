@@ -130,7 +130,7 @@ use, and whether the PHP extension exposes it.
 | Previous value on write (`FORCE_RETURN_VALUE`) | Yes | Yes (`get_and_put`, `get_and_replace`, `get_and_remove`) | Yes | No |
 | Setup from a `hotrod://` or `hotrods://` URI | Yes | Yes (`ClientBuilder::from_uri`, ADR 0037) | Yes | Yes (`uri` option) |
 | Cluster topology tracking, hash-aware routing | Yes | Yes | Yes | Yes (the client's own routing) |
-| Configurable retry policy, per-node circuit breaker | Yes | Yes | No (no live test injects a mid-operation node failure yet; the ambiguous-execution-on-retry semantics in `docs/adr/0011-retry-policy-and-node-health.md` are documented, not failure-tested against a real server) | Yes (`max_retries` and `server_failure_timeout` options) |
+| Configurable retry policy, per-node circuit breaker | Yes | Yes | Yes (a node of a two-node cluster is stopped, and in another run killed, under a steady load of writes and reads, none of which fails; the ambiguous-execution-on-retry semantics in `docs/adr/0011-retry-policy-and-node-health.md` are documented, not failure-tested) | Yes (`max_retries` and `server_failure_timeout` options) |
 | Client listeners (cache events) | Yes | Yes | Yes | Yes (`Cache::listen`, a blocking poll; no server-side filters or converters, see ADR 0033) |
 | Near caching | Yes | Yes | Yes | Yes (`Client::nearCache`, drained before every read, see ADR 0033) |
 | Transactions | Yes | Yes (`NON_XA`, one-phase commit only; real XA and recovery not yet implemented) | Yes | Yes (`Cache::transaction`, scoped to a callable) |
@@ -185,8 +185,8 @@ client's own code, so the "Validated" column applies to them.
 - Counters are not hash-routed by name the way the Java client routes
   them: every counter operation goes through the active seed.
 - A handful of behaviors are implemented and unit-tested but not yet
-  exercised against a real server: remote task execution, the retry policy under a live
-  mid-operation node failure, and automatic multi-cluster failover.
+  exercised against a real server: remote task execution and automatic
+  multi-cluster failover.
   See the matching rows' notes in the [feature matrix](#feature-matrix).
 - The PHP extension leaves out server-side listener filters and
   converters, two administration calls (configuration attribute update

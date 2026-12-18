@@ -348,7 +348,19 @@ jobs:
         # `multicluster_`, a separate fixture (ci/infinispan-multicluster/,
         # multicluster-test below): excluded explicitly so that job's
         # own tests do not run here against the wrong servers.
-        run: cargo test --test live_server -- --ignored cluster_ --skip multicluster_
+        run: cargo test --test live_server -- --ignored cluster_ --skip multicluster_ --skip cluster_node_failure_
+
+      # Each of these takes the second node down, so they run after every
+      # other cluster test, one at a time, and the cluster is restarted
+      # between them.
+      - name: Node failure, clean stop
+        run: cargo test --test live_server -- --ignored --exact cluster_node_failure_on_a_clean_stop_keeps_every_operation_working
+
+      - name: Restart the Infinispan cluster
+        run: ci/infinispan-cluster/setup.sh
+
+      - name: Node failure, crash
+        run: cargo test --test live_server -- --ignored --exact cluster_node_failure_on_a_crash_keeps_every_operation_working
 
       - name: Stop Infinispan cluster
         if: always()
