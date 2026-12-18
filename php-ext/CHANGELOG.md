@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-17
+
 ### Added
 
 - The `sasl_mechanism` option, and a URI in the `uri` option, accept
