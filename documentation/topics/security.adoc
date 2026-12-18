@@ -44,7 +44,7 @@ Set `client_identity` in the `TlsConfig`, as shown in <<_encryption>>.
 The client uses the mechanism you choose and fails if the server does not offer it; it never falls back to another one.
 It does not support `GSSAPI` (Kerberos).
 
-NOTE: `SCRAM-SHA-256` and `EXTERNAL` need a release later than 0.13.2.
+NOTE: `SCRAM-SHA-256` and `EXTERNAL` need 0.13.3 or later.
 
 === Encryption
 

@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-17
+
 ### Added
 
 - SASL SCRAM-SHA-256: `ClientBuilder::scram_sha256`,

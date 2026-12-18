@@ -97,7 +97,7 @@ A server that fails is skipped for `server_failure_timeout`, 30 seconds by defau
 
 The client also tries another server when one answers that it suspects another node, or that its cache or the server itself is stopping, as happens during a rolling restart.
 That server answered, so it is not skipped.
-This needs a release later than 0.13.2; earlier ones return those answers as `Error::Server`.
+This needs 0.13.3 or later; earlier releases return those answers as `Error::Server`.
 
 [WARNING]
 ====
