@@ -6,6 +6,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-26
+
 ### Fixed
 
 - The first operation after a server restart no longer fails when there
