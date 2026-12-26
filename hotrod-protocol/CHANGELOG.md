@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The first operation after a server restart no longer fails when there
+  is no other node to retry on. The client now replaces a pooled
+  connection the server has closed, before sending anything on it
+  (ADR 0011).
+
 ## [0.13.3] - 2026-12-17
 
 ### Added

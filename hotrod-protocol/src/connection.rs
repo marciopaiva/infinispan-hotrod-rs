@@ -308,6 +308,14 @@ impl HotRodConnection {
         self.poisoned
     }
 
+    /// Whether this idle connection can still carry a request. `false`
+    /// once the server closed it, as a restart does to every connection
+    /// in the pool. Never waits. See
+    /// `docs/adr/0011-retry-policy-and-node-health.md`.
+    pub(crate) async fn is_still_open(&mut self) -> bool {
+        self.stream.get_mut().is_open_and_quiet().await
+    }
+
     /// Marks this connection poisoned directly, for a caller outside
     /// the usual `begin_operation`/`end_operation` pair around a single
     /// request/response: `streaming.rs` calls this when a `GetStream`/

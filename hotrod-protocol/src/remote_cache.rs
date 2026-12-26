@@ -1037,6 +1037,51 @@ pub(crate) mod tests {
         assert!(matches!(result, Err(Error::Timeout(_))));
     }
 
+    /// A single server that restarts closes every pooled connection,
+    /// and there is no other node to retry on: the next operation must
+    /// open a new connection instead of failing.
+    #[tokio::test]
+    async fn a_connection_the_server_closed_while_idle_is_replaced() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (restart, restarting) = tokio::sync::oneshot::channel::<()>();
+        let (restarted, back) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            // The first connection answers one `get`, then goes away.
+            let (mut stream, _) = listener.accept().await.unwrap();
+            answer_get(&mut stream, b"before").await;
+            restarting.await.unwrap();
+            drop(stream);
+            restarted.send(()).unwrap();
+
+            // The second one answers two: it is reused, not replaced.
+            let (mut stream, _) = listener.accept().await.unwrap();
+            answer_get(&mut stream, b"after").await;
+            answer_get(&mut stream, b"again").await;
+        });
+
+        let cache = client_with_seeds(vec![addr], addr).cache("my-cache");
+        assert_eq!(cache.get(b"key").await.unwrap().unwrap(), b"before");
+
+        restart.send(()).unwrap();
+        back.await.unwrap();
+        // The kernel may deliver the close a moment after `drop`.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        assert_eq!(cache.get(b"key").await.unwrap().unwrap(), b"after");
+        assert_eq!(cache.get(b"key").await.unwrap().unwrap(), b"again");
+        server.await.unwrap();
+    }
+
+    async fn answer_get(stream: &mut tokio::net::TcpStream, value: &[u8]) {
+        let (id, opcode) = read_request_opcode(stream).await;
+        assert_eq!(opcode, 0x03, "expected a Get request");
+        read_array(stream).await.unwrap();
+        let mut resp = response_header(id, 0x04, 0x00);
+        write_array(&mut resp, value);
+        stream.write_all(&resp).await.unwrap();
+    }
+
     #[tokio::test]
     async fn seed_failure_fails_over_to_the_next_seed_address() {
         let seed_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

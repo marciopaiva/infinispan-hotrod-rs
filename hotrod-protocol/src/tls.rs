@@ -10,6 +10,8 @@
 //! opens afterward. Either way the certificate must still chain to the
 //! configured CA; only the hostname/IP match is skipped.
 
+use std::future::poll_fn;
+use std::mem::MaybeUninit;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -23,6 +25,7 @@ use rustls::pki_types::{
 };
 use rustls::server::ParsedCertificate;
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use socket2::SockRef;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
@@ -80,6 +83,56 @@ impl std::fmt::Debug for TlsConfig {
 pub(crate) enum Transport {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
+}
+
+impl Transport {
+    /// Whether an idle connection can still carry a request: the peer
+    /// has not closed it, and sent nothing this client did not ask for.
+    ///
+    /// Asks the socket itself instead of polling it: tokio only learns
+    /// that a socket closed when its driver runs, which may not have
+    /// happened since, for example when the PHP extension calls
+    /// `block_on` once per operation.
+    ///
+    /// Never waits.
+    pub(crate) async fn is_open_and_quiet(&mut self) -> bool {
+        match self {
+            Transport::Plain(tcp) => matches!(peek(tcp), Peeked::Nothing),
+            Transport::Tls(stream) => match peek(stream.get_ref().0) {
+                Peeked::Nothing => true,
+                Peeked::Closed => false,
+                // A session ticket is fine, a `close_notify` is not. One
+                // poll makes rustls read either; a ticket yields no
+                // data, so the poll is pending and the socket empty.
+                Peeked::Data => {
+                    let mut byte = [0u8; 1];
+                    let pending = poll_fn(|cx| {
+                        let mut buf = ReadBuf::new(&mut byte);
+                        let poll = Pin::new(stream.as_mut()).poll_read(cx, &mut buf);
+                        Poll::Ready(poll.is_pending())
+                    })
+                    .await;
+                    pending && matches!(peek(stream.get_ref().0), Peeked::Nothing)
+                }
+            },
+        }
+    }
+}
+
+enum Peeked {
+    Nothing,
+    Data,
+    Closed,
+}
+
+fn peek(tcp: &TcpStream) -> Peeked {
+    let mut byte = [MaybeUninit::uninit()];
+    match SockRef::from(tcp).peek(&mut byte) {
+        Ok(0) => Peeked::Closed,
+        Ok(_) => Peeked::Data,
+        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => Peeked::Nothing,
+        Err(_) => Peeked::Closed,
+    }
 }
 
 impl AsyncRead for Transport {
@@ -609,5 +662,58 @@ mod tests {
         transport.read_exact(&mut buf).await.unwrap();
         assert_eq!(&buf, b"ok");
         server_done.await.unwrap().unwrap();
+    }
+
+    /// A TLS server may leave a session ticket unread on a connection
+    /// that is perfectly usable, while a `close_notify` means it is not.
+    #[tokio::test]
+    async fn an_idle_tls_connection_counts_as_open_until_the_server_closes_it() {
+        let key = KeyPair::generate().unwrap();
+        let cert = CertificateParams::new(vec!["localhost".to_string()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        let server_config = ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![cert.der().clone()],
+            PrivateKeyDer::try_from(key.serialize_der()).unwrap(),
+        )
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_config));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (close, closing) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            // Accepting also writes the session tickets.
+            let mut stream = acceptor.accept(tcp).await.unwrap();
+            closing.await.unwrap();
+            stream.shutdown().await.unwrap();
+            stream
+        });
+
+        let config = TlsConfig {
+            ca_certificate: Some(cert.pem().into_bytes()),
+            server_name: "localhost".to_string(),
+            ..Default::default()
+        };
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        let mut transport = handshake(tcp, &config, true).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        assert!(transport.is_open_and_quiet().await, "only a ticket arrived");
+        assert!(transport.is_open_and_quiet().await, "and it was read");
+
+        close.send(()).unwrap();
+        // Still holds the socket, so only the `close_notify` tells.
+        let _stream = server.await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(!transport.is_open_and_quiet().await, "the server closed it");
     }
 }
