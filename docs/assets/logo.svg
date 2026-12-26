@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" role="img" aria-label="infinispan-hotrod-rs">
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="15" y1="8" x2="105" y2="112">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M60 8 L105 34 V86 L60 112 L15 86 V34 Z"/>
+    <path d="M37 49 H81 M69 37 L82 49 L69 61"/>
+    <path d="M83 72 H39 M51 60 L38 72 L51 84"/>
+  </g>
+</svg>

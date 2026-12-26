@@ -1,76 +1,56 @@
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/marciopaiva/infinispan-hotrod-rs/main/docs/assets/logo.svg" width="96" alt="">
+
 # hotrod-protocol
 
-[![crates.io](https://img.shields.io/crates/v/hotrod-protocol.svg)](https://crates.io/crates/hotrod-protocol)
-[![docs.rs](https://docs.rs/hotrod-protocol/badge.svg)](https://docs.rs/hotrod-protocol)
-[![CI](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml)
-[![MSRV](https://img.shields.io/crates/msrv/hotrod-protocol.svg)](https://crates.io/crates/hotrod-protocol)
-[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+**A pure Rust client for [Infinispan](https://infinispan.org) and Red Hat Data Grid, over the Hot Rod binary protocol.**
 
-Pure Rust client for the Hot Rod binary wire protocol used by
-[Infinispan](https://infinispan.org) and Red Hat Data Grid.
+[![CI](https://img.shields.io/github/actions/workflow/status/marciopaiva/infinispan-hotrod-rs/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/marciopaiva/infinispan-hotrod-rs/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/hotrod-protocol?style=flat-square&label=crates.io&color=0ea5e9)](https://crates.io/crates/hotrod-protocol)
+[![docs.rs](https://img.shields.io/docsrs/hotrod-protocol?style=flat-square)](https://docs.rs/hotrod-protocol)
+[![License](https://img.shields.io/crates/l/hotrod-protocol?style=flat-square&color=0ea5e9)](#license)
 
-## Status
+[Guide](https://marciopaiva.github.io/infinispan-hotrod-rs/) · [API reference](https://docs.rs/hotrod-protocol) · [Feature matrix](https://github.com/marciopaiva/infinispan-hotrod-rs/blob/main/docs/feature-matrix.md) · [Changelog](https://github.com/marciopaiva/infinispan-hotrod-rs/blob/main/hotrod-protocol/CHANGELOG.md)
 
-`hotrod-protocol` implements nearly all of the official Java client's
-feature set: the core cache API, cluster-aware routing, TLS, client
-listeners, near caching, transactions, distributed counters, multimap
-caches, remote query, remote task execution and remote
-administration. See the
-[root README's feature matrix](https://github.com/marciopaiva/infinispan-hotrod-rs#feature-matrix)
-for the full comparison against the Java client, including which
-parts are validated against a real server and not just the
-fake-server harness the rest of the unit tests use; the
-[ADRs](https://github.com/marciopaiva/infinispan-hotrod-rs/tree/main/docs/adr)
-for how each phase was scoped; and the
-[changelog](https://github.com/marciopaiva/infinispan-hotrod-rs/blob/main/hotrod-protocol/CHANGELOG.md)
-for release notes.
+</div>
 
-## Usage
+- **Async on Tokio**, with cheap clones you can share across tasks
+- **Cluster aware**: sends each request to the node that owns the key, and fails over when a node goes away
+- **TLS through rustls**: no OpenSSL to install
+- **Close to the Java client**: near caching, listeners, queries, transactions, counters and more
 
-The [Rust client guide](https://marciopaiva.github.io/infinispan-hotrod-rs/)
-walks through each feature with examples that are compiled in CI, and
-the [API reference](https://docs.rs/hotrod-protocol) documents every
-type. Below is the shortest path to a working client.
+It needs Rust 1.88 or newer and Infinispan 15.0 or newer. The API is pre-1.0: a minor version may still break it.
 
-```rust
-use hotrod_protocol::{Expiration, HotRodConnection};
+## Quick start
 
-let mut conn = HotRodConnection::connect("127.0.0.1:11222", "").await?;
-conn.authenticate_plain("", "user", "password").await?;
-// Or: conn.authenticate_scram("user", "password").await?;
-// Or: conn.authenticate_digest("user", "password").await?;
-
-conn.put(b"key", b"value", Expiration::Default, Expiration::Default)
-    .await?;
-let value = conn.get(b"key").await?;
+```shell
+cargo add hotrod-protocol
+cargo add tokio --features full
 ```
-
-Against a distributed cache spread over a cluster, `HotRodClient`
-tracks topology and routes each request directly to its owning node.
-Unlike `HotRodConnection`, it is not bound to one cache: `cache` returns
-a `RemoteCache` handle for a named cache, and both the client and its
-cache handles are cheap to clone and share across tasks, since their
-operations take `&self`:
 
 ```rust
 use hotrod_protocol::{Expiration, HotRodClient};
 
-let client = HotRodClient::builder()
-    .servers(["cache-1.example.com:11222", "cache-2.example.com:11222"])
-    .scram("user", "password")
-    .connect()
-    .await?;
-let cache = client.cache("distributed");
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = HotRodClient::builder()
+        .servers(["127.0.0.1:11222"])
+        .scram("admin", "secret")
+        .connect()
+        .await?;
+    let cache = client.cache("my-cache");
 
-cache
-    .put(b"key", b"value", Expiration::Default, Expiration::Default)
-    .await?;
-let value = cache.get(b"key").await?;
+    cache
+        .put(b"key", b"value", Expiration::Default, Expiration::Default)
+        .await?;
+    assert_eq!(cache.get(b"key").await?.as_deref(), Some(&b"value"[..]));
+
+    Ok(())
+}
 ```
 
-The same setup fits in one `hotrod://` URI, the format the Java, Go and
-.NET clients share; `hotrods://` connects over TLS. The doc comment on
-`ClientBuilder::from_uri` lists the query keys it accepts:
+One or two servers are enough: the client discovers the rest of the cluster. The same setup also fits in the URI the Java, Go and .NET clients share, with `hotrods://` for TLS:
 
 ```rust
 use hotrod_protocol::ClientBuilder;
@@ -82,22 +62,21 @@ let client = ClientBuilder::from_uri(
 .await?;
 ```
 
-The guide covers the rest:
+No server at hand? The [repository's quick start](https://github.com/marciopaiva/infinispan-hotrod-rs#quick-start) starts one in a container.
 
-* [Security](https://marciopaiva.github.io/infinispan-hotrod-rs/#_security): SASL mechanisms and TLS, mutual TLS included.
-* [Cache operations](https://marciopaiva.github.io/infinispan-hotrod-rs/#_cache_operations): expiration, conditional and
-  versioned writes, previous values, request flags, bulk operations and
-  streams of large values.
-* [Typed caches](https://marciopaiva.github.io/infinispan-hotrod-rs/#_typed_caches), [near caching](https://marciopaiva.github.io/infinispan-hotrod-rs/#_near_caching)
-  and [event listeners](https://marciopaiva.github.io/infinispan-hotrod-rs/#_event_listeners).
-* [Queries](https://marciopaiva.github.io/infinispan-hotrod-rs/#_queries), [iteration](https://marciopaiva.github.io/infinispan-hotrod-rs/#_iteration) and
-  [transactions](https://marciopaiva.github.io/infinispan-hotrod-rs/#_transactions).
-* [Distributed counters](https://marciopaiva.github.io/infinispan-hotrod-rs/#_distributed_counters) and
-  [multimap caches](https://marciopaiva.github.io/infinispan-hotrod-rs/#_multimap_caches).
-* [Cache administration](https://marciopaiva.github.io/infinispan-hotrod-rs/#_cache_administration),
-  [server tasks](https://marciopaiva.github.io/infinispan-hotrod-rs/#_server_tasks) and [monitoring](https://marciopaiva.github.io/infinispan-hotrod-rs/#_monitoring).
+## Learn more
+
+| Topic | In the guide |
+|---|---|
+| Connecting safely | [Authentication and TLS](https://marciopaiva.github.io/infinispan-hotrod-rs/#_security) |
+| Reading and writing | [Cache operations](https://marciopaiva.github.io/infinispan-hotrod-rs/#_cache_operations), [typed caches](https://marciopaiva.github.io/infinispan-hotrod-rs/#_typed_caches), [iteration](https://marciopaiva.github.io/infinispan-hotrod-rs/#_iteration) |
+| Reacting to changes | [Near caching](https://marciopaiva.github.io/infinispan-hotrod-rs/#_near_caching), [event listeners](https://marciopaiva.github.io/infinispan-hotrod-rs/#_event_listeners) |
+| Searching | [Queries](https://marciopaiva.github.io/infinispan-hotrod-rs/#_queries) |
+| Coordinating | [Transactions](https://marciopaiva.github.io/infinispan-hotrod-rs/#_transactions), [counters](https://marciopaiva.github.io/infinispan-hotrod-rs/#_distributed_counters), [multimaps](https://marciopaiva.github.io/infinispan-hotrod-rs/#_multimap_caches) |
+| Operating | [Administration](https://marciopaiva.github.io/infinispan-hotrod-rs/#_cache_administration), [server tasks](https://marciopaiva.github.io/infinispan-hotrod-rs/#_server_tasks), [monitoring](https://marciopaiva.github.io/infinispan-hotrod-rs/#_monitoring) |
+
+Using Laravel for Rust? [laravel-rust-infinispan](https://crates.io/crates/laravel-rust-infinispan) has ready-made cache and session drivers.
 
 ## License
 
-Dual licensed under MIT or Apache-2.0, at your option. See the
-repository's `LICENSE-MIT` and `LICENSE-APACHE`.
+[MIT](https://github.com/marciopaiva/infinispan-hotrod-rs/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/marciopaiva/infinispan-hotrod-rs/blob/main/LICENSE-APACHE), at your option.
