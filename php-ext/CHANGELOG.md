@@ -9,6 +9,8 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-26
+
 ### Fixed
 
 - The first operation of each PHP worker after a server restart no
