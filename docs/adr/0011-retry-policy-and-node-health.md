@@ -7,6 +7,9 @@ Accepted, implemented in #97.
 Amended on 2026-12-17: node suspected (`0x87`) and illegal lifecycle
 state (`0x88`) are now retried; see "Amendment" at the end.
 
+Amended on 2026-12-26: a pooled connection the server closed is replaced
+before it is used; see the second amendment at the end.
+
 ## Context
 
 The roadmap's "Reliability and observability" theme flagged this as
@@ -206,3 +209,30 @@ The ambiguity this ADR accepts for a write retried after an
 `Error::Timeout` applies here too: a node that answers `0x87` may have
 applied the write on the nodes it could reach.
 
+## Amendment (2026-12-26): closed idle connections are replaced
+
+A server that restarts closes every connection in the pool. With one
+node, the first operation after that failed: it was written to a closed
+connection, and `tried` keeps the chain from asking the same address
+again, so there was nowhere else to go. A functional test of
+`laravel-rust-infinispan` found it: the first request of each application
+server after a restart got an error.
+
+`HotRodClient::checkout` now checks an idle connection before handing it
+out, and opens a new one in the same pool slot when the server has closed
+it. Nothing was sent on the old connection, so this adds none of the
+ambiguity described above for writes, which a retry on the same node
+would have.
+
+* The check peeks at the socket with `socket2`, already a dependency of
+  tokio, instead of polling it. tokio only notices a closed socket when
+  its driver runs, which may not have happened yet when the PHP extension
+  calls `block_on` once per operation.
+* It is one system call for each checkout, and never waits.
+* Over TLS, unread bytes may be a session ticket, which is harmless, or a
+  `close_notify`. The connection is polled once to tell them apart.
+
+Not covered: a server that goes away without closing its connections, as
+in a power failure or a dropped firewall entry, and a connection that
+closes in the instant between the check and the write. Both still fail
+the way the rest of this ADR describes.

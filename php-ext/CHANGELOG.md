@@ -9,6 +9,11 @@ published as prebuilt binaries in
 
 ## [Unreleased]
 
+### Fixed
+
+- The first operation of each PHP worker after a server restart no
+  longer throws when there is no other node to retry on.
+
 ## [0.10.1] - 2026-12-17
 
 ### Added

@@ -1718,14 +1718,17 @@ impl HotRodClient {
         let pool = self.pool_for(addr, cache_name);
         let timeout = *self.0.timeout.read().unwrap_or_else(|p| p.into_inner());
         tokio::time::timeout(timeout, async {
-            match pool.checkout().await {
-                Checkout::Idle(conn) => Ok(PooledGuard::new(pool.clone(), *conn)),
-                Checkout::NeedsNew => {
-                    let pending = PendingSlot::new(pool.clone());
-                    let conn = self.open_and_authenticate(addr, cache_name, origin).await?;
-                    Ok(pending.fulfill(conn))
+            let slot = pool.checkout().await;
+            let pending = PendingSlot::new(pool.clone());
+            if let Checkout::Idle(mut conn) = slot {
+                if conn.is_still_open().await {
+                    return Ok(pending.fulfill(*conn));
                 }
+                // The server closed it while it was idle. Nothing was
+                // sent on it, so opening another one is always safe.
             }
+            let conn = self.open_and_authenticate(addr, cache_name, origin).await?;
+            Ok(pending.fulfill(conn))
         })
         .await
         .map_err(|_elapsed| Error::Timeout(timeout))?
